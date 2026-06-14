@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Vivo Android</string>
-    <string name="welcome_message">Java Android project initialized.</string>
+    <string name="app_name">小V学习任务官</string>
+    <string name="home_title">小V学习任务官</string>
+    <string name="home_subtitle">把班群通知自动变成可执行学习计划</string>
+    <string name="architecture_status">Android 基础架构已加载：ServiceLocator、异步回调、Mock AI 接口已就绪。</string>
+    <string name="run_sample_recognition">运行样例识别</string>
+    <string name="save_learning_card">保存为学习行动卡</string>
+    <string name="sample_recognition_loading">正在识别样例通知…</string>
+    <string name="sample_save_loading">正在保存学习行动卡…</string>
+    <string name="sample_recognition_empty">暂无识别结果</string>
+    <string name="sample_recognition_error">识别失败</string>
+    <string name="sample_save_error">保存失败</string>
+    <string name="sample_result_title">样例识别结果</string>
 </resources>

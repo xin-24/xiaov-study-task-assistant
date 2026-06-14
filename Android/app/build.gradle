@@ -3,12 +3,12 @@ plugins {
 }
 
 android {
-    namespace "com.example.vivoapp"
+    namespace "com.example.xiaovtask"
     compileSdk 35
 
     defaultConfig {
-        applicationId "com.example.vivoapp"
-        minSdk 23
+        applicationId "com.example.xiaovtask"
+        minSdk 24
         targetSdk 35
         versionCode 1
         versionName "1.0"
