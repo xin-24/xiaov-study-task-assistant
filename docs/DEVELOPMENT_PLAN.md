@@ -57,6 +57,8 @@ AI 能力相关的 `NoticeAnalyzer`、`AskVService` 从里程碑 3 开始接入�
 
 # 里程碑 0：项目骨架能跑起来
 
+**状态：已完成**
+
 ## 目标
 
 创建 Android Java 项目基础骨架，App 可以启动，能看到主页面和底部导航。
@@ -108,6 +110,8 @@ app/src/main/res/values/strings.xml
 
 ### 指令 0.1：创建项目基础配置
 
+**完成状态：已完成**
+
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。
 现在只实现【里程碑0 - 指令0.1：项目基础配置】。
@@ -122,6 +126,8 @@ app/src/main/res/values/strings.xml
 ```
 
 ### 指令 0.2：创建 MainActivity 和底部导航
+
+**完成状态：已完成**
 
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。
@@ -165,6 +171,8 @@ App 能启动
 ---
 
 # 里程碑 1：任务列表页显示 Mock 数据
+
+**状态：已完成**
 
 ## 目标
 
@@ -241,6 +249,8 @@ void getAllTasks(AppCallback<List<LearningActionCard>> callback);
 
 ### 指令 1.1：实现基础结果类和任务模型
 
+**完成状态：已完成**
+
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。
 现在只实现【里程碑1 - 指令1.1：基础结果类和任务模型】。
@@ -262,6 +272,8 @@ void getAllTasks(AppCallback<List<LearningActionCard>> callback);
 
 ### 指令 1.2：实现 Mock 版 TaskRepository 和 ServiceLocator
 
+**完成状态：已完成**
+
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。
 现在只实现【里程碑1 - 指令1.2：Mock版TaskRepository和ServiceLocator】。
@@ -277,6 +289,8 @@ void getAllTasks(AppCallback<List<LearningActionCard>> callback);
 ```
 
 ### 指令 1.3：实现任务列表 UI
+
+**完成状态：已完成**
 
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。
@@ -335,6 +349,8 @@ UI → ViewModel → Repository → AppResult
 ---
 
 # 里程碑 2：任务列表接通 SQLite，实现最小 CRUD
+
+**状态：已完成**
 
 ## 目标
 
@@ -442,6 +458,8 @@ void deleteLearningCard(
 
 ### 指令 2.1：实现 DBHelper 和 TaskDao
 
+**完成状态：已完成**
+
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。
 现在只实现【里程碑2 - 指令2.1：DBHelper 和 TaskDao】。
@@ -456,6 +474,8 @@ void deleteLearningCard(
 ```
 
 ### 指令 2.2：改造 TaskRepository 接 SQLite
+
+**完成状态：已完成**
 
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。
@@ -472,6 +492,8 @@ void deleteLearningCard(
 ```
 
 ### 指令 2.3：任务页添加临时新增/删除验证入口
+
+**完成状态：已完成**
 
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。
@@ -543,6 +565,8 @@ UI → ViewModel → Repository → DAO → SQLite
 ---
 
 # 里程碑 3：输入 → 识别 → 确认 → 生成学习行动卡
+
+**状态：已完成**
 
 ## 目标
 
@@ -706,6 +730,8 @@ SUCCESS(SaveCardResult{cardId, reminderScheduled=false, message=...})
 
 ### 指令 3.1：补齐核心业务模型
 
+**完成状态：已完成**
+
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。
 现在只实现【里程碑3 - 指令3.1：核心业务模型】。
@@ -728,6 +754,8 @@ ScheduleResult
 
 ### 指令 3.2：新增 sub_task/reminder 表和 DAO
 
+**完成状态：已完成**
+
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。
 现在只实现【里程碑3 - 指令3.2：SubTaskDao 和 ReminderDao】。
@@ -746,6 +774,8 @@ ScheduleResult
 
 ### 指令 3.3：实现 NoticeAnalyzer 和 MockReminderScheduler
 
+**完成状态：已完成**
+
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。
 现在只实现【里程碑3 - 指令3.3：NoticeAnalyzer 和 MockReminderScheduler】。
@@ -760,6 +790,8 @@ ScheduleResult
 ```
 
 ### 指令 3.4：改造 TaskRepository 保存流程
+
+**完成状态：已完成**
 
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。
@@ -779,6 +811,8 @@ ScheduleResult
 ```
 
 ### 指令 3.5：实现输入页和确认页
+
+**完成状态：已完成**
 
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。
@@ -863,6 +897,8 @@ Demo 的核心创建闭环已经跑通：
 ---
 
 # 里程碑 4：提醒调度打通，保存/删除/取消联动 Alarm
+
+**状态：已完成**
 
 ## 目标
 
@@ -1010,6 +1046,8 @@ diskIO 事务更新 learning_card.status = CANCELED
 
 ### 指令 4.1：实现 NotificationUtil 和权限工具
 
+**完成状态：已完成**
+
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。
 现在只实现【里程碑4 - 指令4.1：NotificationUtil 和 PermissionUtil】。
@@ -1023,6 +1061,8 @@ diskIO 事务更新 learning_card.status = CANCELED
 ```
 
 ### 指令 4.2：实现 AlarmReminderScheduler
+
+**完成状态：已完成**
 
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。
@@ -1041,6 +1081,8 @@ diskIO 事务更新 learning_card.status = CANCELED
 
 ### 指令 4.3：实现 ReminderRepository 和 ReminderReceiver
 
+**完成状态：已完成**
+
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。
 现在只实现【里程碑4 - 指令4.3：ReminderRepository 和 ReminderReceiver】。
@@ -1055,6 +1097,8 @@ diskIO 事务更新 learning_card.status = CANCELED
 ```
 
 ### 指令 4.4：首次实现删除/取消任务的完整提醒联动
+
+**完成状态：已完成**
 
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。
@@ -1074,6 +1118,8 @@ diskIO 事务更新 learning_card.status = CANCELED
 ```
 
 ### 指令 4.5：增加取消任务的 UI 入口
+
+**完成状态：已完成**
 
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。
@@ -1164,6 +1210,8 @@ InputFragment / ConfirmFragment / ConfirmViewModel 不需要改调用方式
 ---
 
 # 里程碑 5：小V问答 + Mine页 + Demo收尾
+
+**状态：已完成**
 
 ## 目标
 
@@ -1256,6 +1304,8 @@ Demo说明
 
 ### 指令 5.1：实现 AskVService 和 LocalAskVService
 
+**完成状态：已完成**
+
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。
 现在只实现【里程碑5 - 指令5.1：AskVService 和 LocalAskVService】。
@@ -1269,6 +1319,8 @@ Demo说明
 ```
 
 ### 指令 5.2：实现 AskV 页面
+
+**完成状态：已完成**
 
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。
@@ -1284,6 +1336,8 @@ Demo说明
 
 ### 指令 5.3：实现 Mine 页面
 
+**完成状态：已完成**
+
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。
 现在只实现【里程碑5 - 指令5.3：Mine 页面】。
@@ -1296,6 +1350,8 @@ Demo说明
 ```
 
 ### 指令 5.4：Demo 收尾检查和 UI 状态统一
+
+**完成状态：已完成**
 
 ```text
 请严格遵守 CLAUDE.md 和 DEVELOPMENT_PLAN.md。

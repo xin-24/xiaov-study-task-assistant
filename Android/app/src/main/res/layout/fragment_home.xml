@@ -14,4 +14,11 @@
         android:textColor="@color/text_primary"
         android:textSize="24sp"
         android:textStyle="bold" />
+
+    <Button
+        android:id="@+id/openInputButton"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="24dp"
+        android:text="@string/open_input_page" />
 </LinearLayout>

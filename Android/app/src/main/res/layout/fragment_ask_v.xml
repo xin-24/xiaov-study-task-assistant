@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:gravity="center"
+    android:background="@color/background"
     android:orientation="vertical"
     android:padding="24dp">
 
@@ -14,4 +14,40 @@
         android:textColor="@color/text_primary"
         android:textSize="24sp"
         android:textStyle="bold" />
+
+    <EditText
+        android:id="@+id/askQuestionEditText"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_marginTop="18dp"
+        android:hint="@string/ask_question_hint"
+        android:inputType="text"
+        android:textColor="@color/text_primary" />
+
+    <Button
+        android:id="@+id/askSendButton"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="12dp"
+        android:text="@string/ask_send" />
+
+    <ProgressBar
+        android:id="@+id/askProgressBar"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="16dp"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/askAnswerText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="18dp"
+        android:background="@color/surface"
+        android:lineSpacingExtra="4dp"
+        android:minHeight="120dp"
+        android:padding="16dp"
+        android:textColor="@color/text_primary"
+        android:textSize="15sp" />
 </LinearLayout>

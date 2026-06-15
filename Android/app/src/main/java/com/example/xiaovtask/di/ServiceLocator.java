@@ -1,0 +1,153 @@
+package com.example.xiaovtask.di;
+
+import android.content.Context;
+
+import com.example.xiaovtask.data.local.DBHelper;
+import com.example.xiaovtask.data.local.ReminderDao;
+import com.example.xiaovtask.data.local.SubTaskDao;
+import com.example.xiaovtask.data.local.TaskDao;
+import com.example.xiaovtask.repository.NoticeRepository;
+import com.example.xiaovtask.repository.ReminderRepository;
+import com.example.xiaovtask.repository.SqliteTaskRepository;
+import com.example.xiaovtask.repository.SqliteReminderRepository;
+import com.example.xiaovtask.repository.TaskRepository;
+import com.example.xiaovtask.service.ai.MockNoticeAnalyzer;
+import com.example.xiaovtask.service.ai.NoticeAnalyzer;
+import com.example.xiaovtask.service.ask.AskVService;
+import com.example.xiaovtask.service.ask.LocalAskVService;
+import com.example.xiaovtask.service.reminder.AlarmReminderScheduler;
+import com.example.xiaovtask.service.reminder.ReminderScheduler;
+import com.example.xiaovtask.util.AppExecutors;
+
+public final class ServiceLocator {
+    private static Context appContext;
+    private static AppExecutors appExecutors;
+    private static DBHelper dbHelper;
+    private static TaskDao taskDao;
+    private static SubTaskDao subTaskDao;
+    private static ReminderDao reminderDao;
+    private static TaskRepository taskRepository;
+    private static ReminderRepository reminderRepository;
+    private static NoticeAnalyzer noticeAnalyzer;
+    private static NoticeRepository noticeRepository;
+    private static ReminderScheduler reminderScheduler;
+    private static AskVService askVService;
+    private static boolean initialized;
+
+    private ServiceLocator() {
+    }
+
+    public static synchronized void init(Context context) {
+        if (initialized) {
+            return;
+        }
+        appContext = context.getApplicationContext();
+        initialized = true;
+    }
+
+    public static synchronized AppExecutors provideAppExecutors() {
+        ensureInitialized();
+        if (appExecutors == null) {
+            appExecutors = new AppExecutors();
+        }
+        return appExecutors;
+    }
+
+    public static synchronized Context provideAppContext() {
+        ensureInitialized();
+        return appContext;
+    }
+
+    public static synchronized TaskRepository provideTaskRepository() {
+        ensureInitialized();
+        if (taskRepository == null) {
+            taskRepository = new SqliteTaskRepository(
+                    provideDBHelper(),
+                    provideTaskDao(),
+                    provideSubTaskDao(),
+                    provideReminderDao(),
+                    provideReminderScheduler(),
+                    provideAppExecutors()
+            );
+        }
+        return taskRepository;
+    }
+
+    public static synchronized NoticeRepository provideNoticeRepository() {
+        ensureInitialized();
+        if (noticeRepository == null) {
+            noticeRepository = new NoticeRepository(provideNoticeAnalyzer());
+        }
+        return noticeRepository;
+    }
+
+    public static synchronized ReminderScheduler provideReminderScheduler() {
+        ensureInitialized();
+        if (reminderScheduler == null) {
+            reminderScheduler = new AlarmReminderScheduler(appContext, provideAppExecutors());
+        }
+        return reminderScheduler;
+    }
+
+    public static synchronized ReminderRepository provideReminderRepository() {
+        ensureInitialized();
+        if (reminderRepository == null) {
+            reminderRepository = new SqliteReminderRepository(
+                    provideDBHelper(),
+                    provideReminderDao(),
+                    provideAppExecutors()
+            );
+        }
+        return reminderRepository;
+    }
+
+    public static synchronized AskVService provideAskVService() {
+        ensureInitialized();
+        if (askVService == null) {
+            askVService = new LocalAskVService(provideAppExecutors());
+        }
+        return askVService;
+    }
+
+    private static synchronized DBHelper provideDBHelper() {
+        ensureInitialized();
+        if (dbHelper == null) {
+            dbHelper = new DBHelper(appContext);
+        }
+        return dbHelper;
+    }
+
+    private static synchronized TaskDao provideTaskDao() {
+        if (taskDao == null) {
+            taskDao = new TaskDao();
+        }
+        return taskDao;
+    }
+
+    private static synchronized SubTaskDao provideSubTaskDao() {
+        if (subTaskDao == null) {
+            subTaskDao = new SubTaskDao();
+        }
+        return subTaskDao;
+    }
+
+    private static synchronized ReminderDao provideReminderDao() {
+        if (reminderDao == null) {
+            reminderDao = new ReminderDao();
+        }
+        return reminderDao;
+    }
+
+    private static synchronized NoticeAnalyzer provideNoticeAnalyzer() {
+        if (noticeAnalyzer == null) {
+            noticeAnalyzer = new MockNoticeAnalyzer(provideAppExecutors());
+        }
+        return noticeAnalyzer;
+    }
+
+    private static void ensureInitialized() {
+        if (!initialized || appContext == null) {
+            throw new IllegalStateException("ServiceLocator.init(context) must be called first");
+        }
+    }
+}

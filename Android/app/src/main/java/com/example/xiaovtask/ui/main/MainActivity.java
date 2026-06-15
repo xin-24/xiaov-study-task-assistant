@@ -9,9 +9,12 @@ import android.widget.TextView;
 
 import com.example.xiaovtask.R;
 import com.example.xiaovtask.ui.ask.AskVFragment;
+import com.example.xiaovtask.ui.confirm.ConfirmFragment;
 import com.example.xiaovtask.ui.home.HomeFragment;
+import com.example.xiaovtask.ui.input.InputFragment;
 import com.example.xiaovtask.ui.mine.MineFragment;
 import com.example.xiaovtask.ui.task.TaskFragment;
+import com.example.xiaovtask.model.RecognitionResult;
 
 @SuppressWarnings("deprecation")
 public class MainActivity extends Activity {
@@ -43,6 +46,18 @@ public class MainActivity extends Activity {
         taskNav.setOnClickListener(view -> showFragment(new TaskFragment(), view.getId()));
         askVNav.setOnClickListener(view -> showFragment(new AskVFragment(), view.getId()));
         mineNav.setOnClickListener(view -> showFragment(new MineFragment(), view.getId()));
+    }
+
+    public void openInputPage() {
+        showFragment(new InputFragment(), 0);
+    }
+
+    public void openConfirmPage(RecognitionResult result) {
+        showFragment(ConfirmFragment.newInstance(result), 0);
+    }
+
+    public void openTaskPage() {
+        showFragment(new TaskFragment(), R.id.navTask);
     }
 
     private void showFragment(Fragment fragment, int selectedNavId) {
