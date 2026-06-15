@@ -2,12 +2,15 @@ package com.example.xiaovtask.di;
 
 import android.content.Context;
 
+import com.example.xiaovtask.data.local.ChatMessageDao;
 import com.example.xiaovtask.data.local.DBHelper;
 import com.example.xiaovtask.data.local.ReminderDao;
 import com.example.xiaovtask.data.local.SubTaskDao;
 import com.example.xiaovtask.data.local.TaskDao;
+import com.example.xiaovtask.repository.ChatRepository;
 import com.example.xiaovtask.repository.NoticeRepository;
 import com.example.xiaovtask.repository.ReminderRepository;
+import com.example.xiaovtask.repository.SqliteChatRepository;
 import com.example.xiaovtask.repository.SqliteTaskRepository;
 import com.example.xiaovtask.repository.SqliteReminderRepository;
 import com.example.xiaovtask.repository.TaskRepository;
@@ -26,8 +29,10 @@ public final class ServiceLocator {
     private static TaskDao taskDao;
     private static SubTaskDao subTaskDao;
     private static ReminderDao reminderDao;
+    private static ChatMessageDao chatMessageDao;
     private static TaskRepository taskRepository;
     private static ReminderRepository reminderRepository;
+    private static ChatRepository chatRepository;
     private static NoticeAnalyzer noticeAnalyzer;
     private static NoticeRepository noticeRepository;
     private static ReminderScheduler reminderScheduler;
@@ -109,6 +114,19 @@ public final class ServiceLocator {
         return askVService;
     }
 
+    public static synchronized ChatRepository provideChatRepository() {
+        ensureInitialized();
+        if (chatRepository == null) {
+            chatRepository = new SqliteChatRepository(
+                    provideDBHelper(),
+                    provideChatMessageDao(),
+                    provideAskVService(),
+                    provideAppExecutors()
+            );
+        }
+        return chatRepository;
+    }
+
     private static synchronized DBHelper provideDBHelper() {
         ensureInitialized();
         if (dbHelper == null) {
@@ -136,6 +154,13 @@ public final class ServiceLocator {
             reminderDao = new ReminderDao();
         }
         return reminderDao;
+    }
+
+    private static synchronized ChatMessageDao provideChatMessageDao() {
+        if (chatMessageDao == null) {
+            chatMessageDao = new ChatMessageDao();
+        }
+        return chatMessageDao;
     }
 
     private static synchronized NoticeAnalyzer provideNoticeAnalyzer() {

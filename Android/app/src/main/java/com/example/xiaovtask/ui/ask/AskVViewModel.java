@@ -4,25 +4,32 @@ import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
 import com.example.xiaovtask.common.AppResult;
-import com.example.xiaovtask.service.ask.AskVService;
+import com.example.xiaovtask.model.ChatMessage;
+import com.example.xiaovtask.repository.ChatRepository;
+
+import java.util.List;
 
 public class AskVViewModel {
-    private final AskVService askVService;
-    private final MutableLiveData<AppResult<String>> answerResult = new MutableLiveData<>();
+    private final ChatRepository chatRepository;
+    private final MutableLiveData<AppResult<List<ChatMessage>>> messageResult = new MutableLiveData<>();
 
-    public AskVViewModel(AskVService askVService) {
-        this.askVService = askVService;
+    public AskVViewModel(ChatRepository chatRepository) {
+        this.chatRepository = chatRepository;
     }
 
-    public LiveData<AppResult<String>> getAnswerResult() {
-        return answerResult;
+    public LiveData<AppResult<List<ChatMessage>>> getMessageResult() {
+        return messageResult;
+    }
+
+    public void loadMessages() {
+        chatRepository.getMessages(messageResult::setValue);
     }
 
     public void ask(String question) {
         if (question == null || question.trim().isEmpty()) {
-            answerResult.setValue(AppResult.empty("请输入问题"));
+            messageResult.setValue(AppResult.error("请输入问题", null));
             return;
         }
-        askVService.ask(question, answerResult::setValue);
+        chatRepository.ask(question, messageResult::setValue);
     }
 }

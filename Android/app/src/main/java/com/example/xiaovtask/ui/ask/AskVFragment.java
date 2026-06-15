@@ -9,92 +9,138 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.lifecycle.Observer;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.xiaovtask.R;
 import com.example.xiaovtask.common.AppResult;
 import com.example.xiaovtask.di.ServiceLocator;
+import com.example.xiaovtask.model.ChatMessage;
+
+import java.util.List;
 
 @SuppressWarnings("deprecation")
 public class AskVFragment extends Fragment {
+    private RecyclerView messageRecyclerView;
+    private TextView emptyText;
     private EditText questionEditText;
-    private TextView currentQuestionText;
-    private TextView answerText;
     private ProgressBar progressBar;
     private Button sendButton;
+    private ChatMessageAdapter messageAdapter;
     private AskVViewModel viewModel;
-    private Observer<AppResult<String>> answerObserver;
+    private Observer<AppResult<List<ChatMessage>>> messageObserver;
 
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
         View view = inflater.inflate(R.layout.fragment_ask_v, container, false);
         bindViews(view);
+        setupMessages();
         setupViewModel();
-        questionEditText.setText(R.string.ask_sample_question);
         sendButton.setOnClickListener(button -> sendQuestion());
+        viewModel.loadMessages();
         return view;
     }
 
     @Override
     public void onDestroyView() {
-        if (viewModel != null && answerObserver != null) {
-            viewModel.getAnswerResult().removeObserver(answerObserver);
+        if (viewModel != null && messageObserver != null) {
+            viewModel.getMessageResult().removeObserver(messageObserver);
         }
         super.onDestroyView();
     }
 
     private void bindViews(View view) {
+        messageRecyclerView = view.findViewById(R.id.askMessageRecyclerView);
+        emptyText = view.findViewById(R.id.askEmptyText);
         questionEditText = view.findViewById(R.id.askQuestionEditText);
-        currentQuestionText = view.findViewById(R.id.askCurrentQuestionText);
-        answerText = view.findViewById(R.id.askAnswerText);
         progressBar = view.findViewById(R.id.askProgressBar);
         sendButton = view.findViewById(R.id.askSendButton);
     }
 
+    private void setupMessages() {
+        messageAdapter = new ChatMessageAdapter();
+        LinearLayoutManager layoutManager = new LinearLayoutManager(getActivity());
+        layoutManager.setStackFromEnd(true);
+        messageRecyclerView.setLayoutManager(layoutManager);
+        messageRecyclerView.setAdapter(messageAdapter);
+    }
+
     private void setupViewModel() {
-        viewModel = new AskVViewModel(ServiceLocator.provideAskVService());
-        answerObserver = this::renderAnswer;
-        viewModel.getAnswerResult().observeForever(answerObserver);
+        viewModel = new AskVViewModel(ServiceLocator.provideChatRepository());
+        messageObserver = this::renderMessages;
+        viewModel.getMessageResult().observeForever(messageObserver);
     }
 
     private void sendQuestion() {
         String question = questionEditText.getText().toString().trim();
         if (question.isEmpty()) {
-            viewModel.ask(question);
+            questionEditText.setError(getString(R.string.ask_empty_question));
             return;
         }
-        currentQuestionText.setText(question);
         questionEditText.setText("");
         viewModel.ask(question);
     }
 
-    private void renderAnswer(AppResult<String> result) {
+    private void renderMessages(AppResult<List<ChatMessage>> result) {
         if (result.getStatus() == AppResult.Status.LOADING) {
-            progressBar.setVisibility(View.VISIBLE);
-            answerText.setVisibility(View.VISIBLE);
-            answerText.setText("");
-            sendButton.setEnabled(false);
+            showLoading();
             return;
         }
         if (result.getStatus() == AppResult.Status.STREAMING) {
-            progressBar.setVisibility(View.VISIBLE);
-            answerText.setVisibility(View.VISIBLE);
-            answerText.setText(result.getData());
-            sendButton.setEnabled(false);
+            showMessages(result.getData(), true);
             return;
         }
+        if (result.getStatus() == AppResult.Status.SUCCESS) {
+            showMessages(result.getData(), false);
+            return;
+        }
+        if (result.getStatus() == AppResult.Status.EMPTY) {
+            showEmpty(result.getMessage());
+            return;
+        }
+        showError(result.getMessage());
+    }
+
+    private void showLoading() {
+        progressBar.setVisibility(View.VISIBLE);
+        sendButton.setEnabled(false);
+    }
+
+    private void showMessages(List<ChatMessage> messages, boolean streaming) {
+        progressBar.setVisibility(streaming ? View.VISIBLE : View.GONE);
+        sendButton.setEnabled(!streaming);
+        emptyText.setVisibility(View.GONE);
+        messageRecyclerView.setVisibility(View.VISIBLE);
+        messageAdapter.submitMessages(messages);
+        scrollToLatestMessage();
+    }
+
+    private void showEmpty(String message) {
         progressBar.setVisibility(View.GONE);
         sendButton.setEnabled(true);
-        answerText.setVisibility(View.VISIBLE);
-        if (result.getStatus() == AppResult.Status.SUCCESS) {
-            answerText.setText(result.getData());
-        } else if (result.getStatus() == AppResult.Status.EMPTY) {
-            answerText.setText(result.getMessage());
-        } else {
-            answerText.setText(result.getMessage() == null
-                    ? getString(R.string.ask_error)
-                    : result.getMessage());
+        messageRecyclerView.setVisibility(View.GONE);
+        emptyText.setVisibility(View.VISIBLE);
+        emptyText.setText(message == null ? getString(R.string.ask_empty_message) : message);
+    }
+
+    private void showError(String message) {
+        progressBar.setVisibility(View.GONE);
+        sendButton.setEnabled(true);
+        Toast.makeText(
+                getActivity(),
+                message == null ? getString(R.string.ask_error) : message,
+                Toast.LENGTH_SHORT
+        ).show();
+    }
+
+    private void scrollToLatestMessage() {
+        int itemCount = messageAdapter.getItemCount();
+        if (itemCount <= 0) {
+            return;
         }
+        messageRecyclerView.post(() -> messageRecyclerView.scrollToPosition(itemCount - 1));
     }
 }

@@ -2,7 +2,11 @@ package com.example.xiaovtask.service.ask;
 
 import com.example.xiaovtask.common.AppCallback;
 import com.example.xiaovtask.common.AppResult;
+import com.example.xiaovtask.constant.ChatRole;
+import com.example.xiaovtask.model.ChatMessage;
 import com.example.xiaovtask.util.AppExecutors;
+
+import java.util.List;
 
 public class LocalAskVService implements AskVService {
     private final AppExecutors appExecutors;
@@ -12,12 +16,25 @@ public class LocalAskVService implements AskVService {
     }
 
     @Override
-    public void ask(String question, AppCallback<String> callback) {
-        appExecutors.mainThread(() -> callback.onResult(AppResult.loading()));
+    public void ask(List<ChatMessage> messages, AppCallback<String> callback) {
         appExecutors.networkIO(() -> {
+            String question = findLastUserQuestion(messages);
             String answer = buildAnswer(question);
             appExecutors.mainThread(() -> callback.onResult(AppResult.success(answer)));
         });
+    }
+
+    private String findLastUserQuestion(List<ChatMessage> messages) {
+        if (messages == null) {
+            return "";
+        }
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            ChatMessage message = messages.get(i);
+            if (ChatRole.USER.equals(message.getRole())) {
+                return message.getContent();
+            }
+        }
+        return "";
     }
 
     private String buildAnswer(String question) {

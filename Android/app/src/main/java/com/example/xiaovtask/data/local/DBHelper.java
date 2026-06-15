@@ -6,11 +6,12 @@ import android.database.sqlite.SQLiteOpenHelper;
 
 public class DBHelper extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "xiaov_task.db";
-    private static final int DATABASE_VERSION = 2;
+    private static final int DATABASE_VERSION = 3;
 
     public static final String TABLE_LEARNING_CARD = "learning_card";
     public static final String TABLE_SUB_TASK = "sub_task";
     public static final String TABLE_REMINDER = "reminder";
+    public static final String TABLE_CHAT_MESSAGE = "chat_message";
 
     public DBHelper(Context context) {
         super(context.getApplicationContext(), DATABASE_NAME, null, DATABASE_VERSION);
@@ -18,6 +19,20 @@ public class DBHelper extends SQLiteOpenHelper {
 
     @Override
     public void onCreate(SQLiteDatabase db) {
+        createLearningCardTable(db);
+        createSubTaskTable(db);
+        createReminderTable(db);
+        createChatMessageTable(db);
+    }
+
+    @Override
+    public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion < 3) {
+            createChatMessageTable(db);
+        }
+    }
+
+    private void createLearningCardTable(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE " + TABLE_LEARNING_CARD + " ("
                 + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
                 + "title TEXT NOT NULL,"
@@ -27,6 +42,9 @@ public class DBHelper extends SQLiteOpenHelper {
                 + "created_at INTEGER NOT NULL,"
                 + "updated_at INTEGER NOT NULL"
                 + ")");
+    }
+
+    private void createSubTaskTable(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE " + TABLE_SUB_TASK + " ("
                 + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
                 + "card_id INTEGER NOT NULL,"
@@ -34,6 +52,9 @@ public class DBHelper extends SQLiteOpenHelper {
                 + "status TEXT NOT NULL,"
                 + "sort_order INTEGER NOT NULL"
                 + ")");
+    }
+
+    private void createReminderTable(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE " + TABLE_REMINDER + " ("
                 + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
                 + "card_id INTEGER NOT NULL,"
@@ -46,11 +67,13 @@ public class DBHelper extends SQLiteOpenHelper {
                 + ")");
     }
 
-    @Override
-    public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        db.execSQL("DROP TABLE IF EXISTS " + TABLE_REMINDER);
-        db.execSQL("DROP TABLE IF EXISTS " + TABLE_SUB_TASK);
-        db.execSQL("DROP TABLE IF EXISTS " + TABLE_LEARNING_CARD);
-        onCreate(db);
+    private void createChatMessageTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_CHAT_MESSAGE + " ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                + "role TEXT NOT NULL,"
+                + "content TEXT NOT NULL,"
+                + "created_at INTEGER NOT NULL,"
+                + "updated_at INTEGER NOT NULL"
+                + ")");
     }
 }

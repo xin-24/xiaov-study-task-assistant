@@ -5,7 +5,9 @@ import android.util.Log;
 import com.example.xiaovtask.BuildConfig;
 import com.example.xiaovtask.common.AppCallback;
 import com.example.xiaovtask.common.AppResult;
+import com.example.xiaovtask.constant.ChatRole;
 import com.example.xiaovtask.constant.AppConstants;
+import com.example.xiaovtask.model.ChatMessage;
 import com.example.xiaovtask.util.AppExecutors;
 
 import org.json.JSONArray;
@@ -38,17 +40,16 @@ public class RemoteAskVService implements AskVService {
     }
 
     @Override
-    public void ask(String question, AppCallback<String> callback) {
-        appExecutors.mainThread(() -> callback.onResult(AppResult.loading()));
-        appExecutors.networkIO(() -> requestAnswer(question, callback));
+    public void ask(List<ChatMessage> messages, AppCallback<String> callback) {
+        appExecutors.networkIO(() -> requestAnswer(messages, callback));
     }
 
-    private void requestAnswer(String question, AppCallback<String> callback) {
+    private void requestAnswer(List<ChatMessage> messages, AppCallback<String> callback) {
         Exception lastConnectionException = null;
         for (String chatUrl : chatUrls) {
             try {
                 Log.d(TAG, "Requesting XiaoV backend: " + chatUrl);
-                if (requestAnswerFromUrl(chatUrl, question, callback)) {
+                if (requestAnswerFromUrl(chatUrl, messages, callback)) {
                     return;
                 }
             } catch (Exception exception) {
@@ -65,7 +66,7 @@ public class RemoteAskVService implements AskVService {
 
     private boolean requestAnswerFromUrl(
             String chatUrl,
-            String question,
+            List<ChatMessage> messages,
             AppCallback<String> callback
     ) throws Exception {
         HttpURLConnection connection = null;
@@ -79,7 +80,7 @@ public class RemoteAskVService implements AskVService {
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             connection.setRequestProperty("Accept", "application/json");
 
-            writeBody(connection, buildRequestBody(question));
+            writeBody(connection, buildRequestBody(messages));
             int responseCode = connection.getResponseCode();
             if (responseCode >= 200 && responseCode < 300) {
                 readStreamBody(connection.getInputStream(), callback);
@@ -116,19 +117,32 @@ public class RemoteAskVService implements AskVService {
         }
     }
 
-    private String buildRequestBody(String question) throws Exception {
+    private String buildRequestBody(List<ChatMessage> chatMessages) throws Exception {
         JSONArray messages = new JSONArray();
         messages.put(new JSONObject()
                 .put("role", "system")
                 .put("content", SYSTEM_PROMPT));
-        messages.put(new JSONObject()
-                .put("role", "user")
-                .put("content", question));
+        if (chatMessages != null) {
+            for (ChatMessage chatMessage : chatMessages) {
+                if (!isSupportedRole(chatMessage.getRole())
+                        || chatMessage.getContent() == null
+                        || chatMessage.getContent().trim().isEmpty()) {
+                    continue;
+                }
+                messages.put(new JSONObject()
+                        .put("role", chatMessage.getRole())
+                        .put("content", chatMessage.getContent()));
+            }
+        }
         return new JSONObject()
                 .put("messages", messages)
                 .put("model", DEFAULT_MODEL)
                 .put("stream", true)
                 .toString();
+    }
+
+    private boolean isSupportedRole(String role) {
+        return ChatRole.USER.equals(role) || ChatRole.ASSISTANT.equals(role);
     }
 
     private void writeBody(HttpURLConnection connection, String body) throws Exception {
