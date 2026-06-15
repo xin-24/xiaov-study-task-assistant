@@ -19,6 +19,7 @@ import com.example.xiaovtask.di.ServiceLocator;
 @SuppressWarnings("deprecation")
 public class AskVFragment extends Fragment {
     private EditText questionEditText;
+    private TextView currentQuestionText;
     private TextView answerText;
     private ProgressBar progressBar;
     private Button sendButton;
@@ -31,7 +32,7 @@ public class AskVFragment extends Fragment {
         bindViews(view);
         setupViewModel();
         questionEditText.setText(R.string.ask_sample_question);
-        sendButton.setOnClickListener(button -> viewModel.ask(questionEditText.getText().toString()));
+        sendButton.setOnClickListener(button -> sendQuestion());
         return view;
     }
 
@@ -45,6 +46,7 @@ public class AskVFragment extends Fragment {
 
     private void bindViews(View view) {
         questionEditText = view.findViewById(R.id.askQuestionEditText);
+        currentQuestionText = view.findViewById(R.id.askCurrentQuestionText);
         answerText = view.findViewById(R.id.askAnswerText);
         progressBar = view.findViewById(R.id.askProgressBar);
         sendButton = view.findViewById(R.id.askSendButton);
@@ -56,10 +58,29 @@ public class AskVFragment extends Fragment {
         viewModel.getAnswerResult().observeForever(answerObserver);
     }
 
+    private void sendQuestion() {
+        String question = questionEditText.getText().toString().trim();
+        if (question.isEmpty()) {
+            viewModel.ask(question);
+            return;
+        }
+        currentQuestionText.setText(question);
+        questionEditText.setText("");
+        viewModel.ask(question);
+    }
+
     private void renderAnswer(AppResult<String> result) {
         if (result.getStatus() == AppResult.Status.LOADING) {
             progressBar.setVisibility(View.VISIBLE);
-            answerText.setVisibility(View.GONE);
+            answerText.setVisibility(View.VISIBLE);
+            answerText.setText("");
+            sendButton.setEnabled(false);
+            return;
+        }
+        if (result.getStatus() == AppResult.Status.STREAMING) {
+            progressBar.setVisibility(View.VISIBLE);
+            answerText.setVisibility(View.VISIBLE);
+            answerText.setText(result.getData());
             sendButton.setEnabled(false);
             return;
         }
@@ -71,7 +92,9 @@ public class AskVFragment extends Fragment {
         } else if (result.getStatus() == AppResult.Status.EMPTY) {
             answerText.setText(result.getMessage());
         } else {
-            answerText.setText(R.string.ask_error);
+            answerText.setText(result.getMessage() == null
+                    ? getString(R.string.ask_error)
+                    : result.getMessage());
         }
     }
 }

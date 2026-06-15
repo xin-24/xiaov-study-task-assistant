@@ -65,6 +65,7 @@ VIVO_AI_MODEL=Volc-DeepSeek-V3.2
 
 ```text
 POST http://127.0.0.1:8000/api/v1/ai/chat
+POST http://127.0.0.1:8000/api/v1/ai/chat/stream
 ```
 
 调用示例：
@@ -89,6 +90,27 @@ curl http://127.0.0.1:8000/api/v1/ai/chat \
 ```
 
 说明：`stream: true` 会按 vivo 接口发起流式请求，但后端会先把流式内容聚合成普通 JSON 返回，方便 Android 初期接入。
+
+流式接口示例：
+
+```bash
+curl -N http://127.0.0.1:8000/api/v1/ai/chat/stream \
+  -H "Content-Type: application/json" \
+  -d '{
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are a helpful assistant."
+      },
+      {
+        "role": "user",
+        "content": "hello"
+      }
+    ],
+    "model": "Volc-DeepSeek-V3.2",
+    "stream": true
+  }'
+```
 
 ## 下一步建议
 

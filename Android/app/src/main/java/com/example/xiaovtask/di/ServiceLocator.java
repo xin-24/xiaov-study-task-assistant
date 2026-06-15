@@ -14,7 +14,7 @@ import com.example.xiaovtask.repository.TaskRepository;
 import com.example.xiaovtask.service.ai.MockNoticeAnalyzer;
 import com.example.xiaovtask.service.ai.NoticeAnalyzer;
 import com.example.xiaovtask.service.ask.AskVService;
-import com.example.xiaovtask.service.ask.LocalAskVService;
+import com.example.xiaovtask.service.ask.RemoteAskVService;
 import com.example.xiaovtask.service.reminder.AlarmReminderScheduler;
 import com.example.xiaovtask.service.reminder.ReminderScheduler;
 import com.example.xiaovtask.util.AppExecutors;
@@ -104,7 +104,7 @@ public final class ServiceLocator {
     public static synchronized AskVService provideAskVService() {
         ensureInitialized();
         if (askVService == null) {
-            askVService = new LocalAskVService(provideAppExecutors());
+            askVService = new RemoteAskVService(provideAppExecutors());
         }
         return askVService;
     }

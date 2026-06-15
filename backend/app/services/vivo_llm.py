@@ -1,4 +1,5 @@
 import json
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
@@ -32,6 +33,31 @@ class VivoLlmService:
         else:
             content = await self._request_once(payload)
         return ChatCompletionResponse(model=payload["model"], content=content)
+
+    def validate_config(self) -> None:
+        self._ensure_credentials()
+
+    async def stream_chat(self, request: ChatCompletionRequest) -> AsyncIterator[str]:
+        self._ensure_credentials()
+        payload = self._build_payload(request)
+        payload["stream"] = True
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                async with client.stream(
+                    "POST",
+                    self._chat_url(),
+                    headers=self._build_headers(),
+                    json=payload,
+                ) as response:
+                    response.raise_for_status()
+                    async for line in response.aiter_lines():
+                        for content in self._extract_stream_line(line):
+                            yield self._to_sse_event({"content": content})
+                    yield "data: [DONE]\n\n"
+        except httpx.HTTPStatusError as exc:
+            yield self._to_sse_event({"error": self._format_http_error(exc)})
+        except httpx.RequestError as exc:
+            yield self._to_sse_event({"error": f"vivo 大模型流式请求失败：{exc}"})
 
     def _ensure_credentials(self) -> None:
         if not self.app_key:
@@ -112,6 +138,9 @@ class VivoLlmService:
             return []
         content = self._extract_content(event)
         return [content] if content else []
+
+    def _to_sse_event(self, data: dict[str, Any]) -> str:
+        return f"data: {json.dumps(data, ensure_ascii=False)}\n\n"
 
     def _format_http_error(self, exc: httpx.HTTPStatusError) -> str:
         detail = exc.response.text[:300]

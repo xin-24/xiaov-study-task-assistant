@@ -5,6 +5,7 @@ public class AppResult<T> {
         SUCCESS,
         ERROR,
         LOADING,
+        STREAMING,
         EMPTY
     }
 
@@ -30,6 +31,10 @@ public class AppResult<T> {
 
     public static <T> AppResult<T> loading() {
         return new AppResult<>(Status.LOADING, null, null, null);
+    }
+
+    public static <T> AppResult<T> streaming(T data) {
+        return new AppResult<>(Status.STREAMING, data, null, null);
     }
 
     public static <T> AppResult<T> empty(String message) {

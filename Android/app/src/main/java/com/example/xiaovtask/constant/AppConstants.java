@@ -3,6 +3,9 @@ package com.example.xiaovtask.constant;
 public final class AppConstants {
     public static final String TAG = "XiaoVTask";
     public static final String EXTRA_REMINDER_ID = "extra_reminder_id";
+    public static final String API_PREFIX = "/api/v1";
+    public static final String ASK_V_CHAT_PATH = "/ai/chat";
+    public static final String ASK_V_CHAT_STREAM_PATH = "/ai/chat/stream";
 
     private AppConstants() {
     }
