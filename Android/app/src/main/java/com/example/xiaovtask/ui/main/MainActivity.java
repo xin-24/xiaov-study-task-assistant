@@ -1,141 +1,66 @@
 package com.example.xiaovtask.ui.main;
 
 import android.app.Activity;
+import android.app.Fragment;
+import android.app.FragmentTransaction;
 import android.os.Bundle;
 import android.view.View;
-import android.widget.Button;
 import android.widget.TextView;
 
 import com.example.xiaovtask.R;
-import com.example.xiaovtask.common.AppResult;
-import com.example.xiaovtask.di.ServiceLocator;
-import com.example.xiaovtask.model.ConfidenceScore;
-import com.example.xiaovtask.model.RecognitionResult;
-import com.example.xiaovtask.model.SaveCardResult;
-import com.example.xiaovtask.util.ConfidenceUtil;
-import com.example.xiaovtask.util.DateTimeUtil;
+import com.example.xiaovtask.ui.ask.AskVFragment;
+import com.example.xiaovtask.ui.home.HomeFragment;
+import com.example.xiaovtask.ui.mine.MineFragment;
+import com.example.xiaovtask.ui.task.TaskFragment;
 
-import java.util.List;
-
+@SuppressWarnings("deprecation")
 public class MainActivity extends Activity {
-    private TextView resultText;
-    private Button runSampleButton;
-    private Button saveCardButton;
-    private MainViewModel viewModel;
-    private RecognitionResult pendingRecognitionResult;
+    private TextView homeNav;
+    private TextView taskNav;
+    private TextView askVNav;
+    private TextView mineNav;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
-        viewModel = new MainViewModel(
-                ServiceLocator.provideOcrService(),
-                ServiceLocator.provideNoticeAnalyzer(),
-                ServiceLocator.provideTaskRepository()
-        );
-        resultText = findViewById(R.id.resultText);
-        runSampleButton = findViewById(R.id.runSampleButton);
-        saveCardButton = findViewById(R.id.saveCardButton);
-        runSampleButton.setOnClickListener(this::runSampleRecognition);
-        saveCardButton.setOnClickListener(this::savePendingRecognition);
-    }
-
-    private void runSampleRecognition(View view) {
-        pendingRecognitionResult = null;
-        saveCardButton.setEnabled(false);
-        viewModel.runSampleRecognition(result -> {
-            if (result.getStatus() == AppResult.Status.LOADING) {
-                resultText.setText(R.string.sample_recognition_loading);
-                runSampleButton.setEnabled(false);
-                return;
-            }
-            runSampleButton.setEnabled(true);
-            if (result.getStatus() == AppResult.Status.ERROR) {
-                resultText.setText(R.string.sample_recognition_error);
-                return;
-            }
-            if (result.getStatus() == AppResult.Status.EMPTY) {
-                resultText.setText(result.getMessage());
-                return;
-            }
-            pendingRecognitionResult = result.getData();
-            saveCardButton.setEnabled(true);
-            resultText.setText(formatRecognitionResult(pendingRecognitionResult));
-        });
-    }
-
-    private void savePendingRecognition(View view) {
-        if (pendingRecognitionResult == null) {
-            resultText.setText(R.string.sample_recognition_empty);
-            return;
+        bindViews();
+        setupNavigation();
+        if (savedInstanceState == null) {
+            showFragment(new HomeFragment(), R.id.navHome);
         }
-        viewModel.saveRecognitionResult(pendingRecognitionResult, result -> {
-            if (result.getStatus() == AppResult.Status.LOADING) {
-                resultText.setText(R.string.sample_save_loading);
-                saveCardButton.setEnabled(false);
-                return;
-            }
-            if (result.getStatus() == AppResult.Status.SUCCESS) {
-                resultText.setText(formatSaveResult(result.getData()));
-                pendingRecognitionResult = null;
-                return;
-            }
-            if (result.getStatus() == AppResult.Status.EMPTY) {
-                resultText.setText(result.getMessage());
-                saveCardButton.setEnabled(true);
-                return;
-            }
-            resultText.setText(R.string.sample_save_error);
-            saveCardButton.setEnabled(true);
-        });
     }
 
-    private String formatRecognitionResult(RecognitionResult result) {
-        StringBuilder builder = new StringBuilder();
-        builder.append("来源证据：").append(result.getEvidenceId()).append('\n');
-        builder.append("课程/事项：").append(result.getCourse()).append('\n');
-        builder.append("任务：").append(result.getTask()).append('\n');
-        builder.append("DDL：").append(DateTimeUtil.formatDeadline(result.getDeadline())).append('\n');
-        builder.append("材料：").append(joinStrings(result.getMaterials())).append('\n');
-        builder.append("提交入口：").append(result.getEntry()).append('\n');
-        builder.append("子任务：").append(joinStrings(result.getSuggestedSubtasks())).append('\n');
-        appendConfidence(builder, result.getConfidenceScore());
-        builder.append('\n').append("原始通知：").append(result.getSourceText());
-        return builder.toString();
+    private void bindViews() {
+        homeNav = findViewById(R.id.navHome);
+        taskNav = findViewById(R.id.navTask);
+        askVNav = findViewById(R.id.navAskV);
+        mineNav = findViewById(R.id.navMine);
     }
 
-    private String formatSaveResult(SaveCardResult result) {
-        StringBuilder builder = new StringBuilder();
-        builder.append("行动卡已保存").append('\n');
-        builder.append("cardId：").append(result.getCardId()).append('\n');
-        builder.append("提醒状态：").append(result.isReminderScheduled() ? "已设置" : "未设置").append('\n');
-        if (result.getMessage() != null) {
-            builder.append("说明：").append(result.getMessage());
-        }
-        return builder.toString();
+    private void setupNavigation() {
+        homeNav.setOnClickListener(view -> showFragment(new HomeFragment(), view.getId()));
+        taskNav.setOnClickListener(view -> showFragment(new TaskFragment(), view.getId()));
+        askVNav.setOnClickListener(view -> showFragment(new AskVFragment(), view.getId()));
+        mineNav.setOnClickListener(view -> showFragment(new MineFragment(), view.getId()));
     }
 
-    private void appendConfidence(StringBuilder builder, ConfidenceScore score) {
-        if (score == null) {
-            return;
-        }
-        builder.append("置信度：")
-                .append("课程 ").append(score.getCourse()).append(' ')
-                .append(ConfidenceUtil.toLevel(score.getCourse())).append("，")
-                .append("任务 ").append(score.getTask()).append(' ')
-                .append(ConfidenceUtil.toLevel(score.getTask())).append("，")
-                .append("DDL ").append(score.getDeadline()).append(' ')
-                .append(ConfidenceUtil.toLevel(score.getDeadline())).append('\n');
+    private void showFragment(Fragment fragment, int selectedNavId) {
+        FragmentTransaction transaction = getFragmentManager().beginTransaction();
+        transaction.replace(R.id.fragmentContainer, fragment);
+        transaction.commit();
+        updateSelectedNav(selectedNavId);
     }
 
-    private String joinStrings(List<String> values) {
-        StringBuilder builder = new StringBuilder();
-        for (int i = 0; i < values.size(); i++) {
-            if (i > 0) {
-                builder.append("、");
-            }
-            builder.append(values.get(i));
-        }
-        return builder.toString();
+    private void updateSelectedNav(int selectedNavId) {
+        updateNavItem(homeNav, selectedNavId == R.id.navHome);
+        updateNavItem(taskNav, selectedNavId == R.id.navTask);
+        updateNavItem(askVNav, selectedNavId == R.id.navAskV);
+        updateNavItem(mineNav, selectedNavId == R.id.navMine);
+    }
+
+    private void updateNavItem(TextView item, boolean selected) {
+        item.setSelected(selected);
+        item.setTextColor(getResources().getColor(selected ? R.color.primary : R.color.text_secondary));
     }
 }
