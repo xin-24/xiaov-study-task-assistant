@@ -48,7 +48,7 @@
     <string name="task_status_doing">进行中</string>
     <string name="task_status_done">已完成</string>
     <string name="task_status_canceled">已取消</string>
-    <string name="add_test_task">新增测试任务</string>
+    <string name="add_test_task">从通知新增任务</string>
     <string name="cancel_task">取消</string>
     <string name="delete_task">删除</string>
     <string name="open_input_page">输入通知</string>
@@ -76,10 +76,10 @@
     <string name="mine_info_format">项目名称：%1$s
 当前版本：%2$s
 
-Demo说明：本版本用于演示通知输入、Mock AI识别、确认保存、SQLite任务列表、Alarm提醒、小V问答和权限状态。
+Demo说明：本版本用于演示通知输入、后端任务识别、确认保存、SQLite任务列表、Alarm提醒、小V问答和权限状态。
 
 通知权限：%3$s
 精确闹钟权限：%4$s
 
-当前能力：Mock AI / Mock OCR / Mock ASR，本地规则问答，真实 AlarmManager 提醒调度。</string>
+当前能力：后端任务识别 / Mock OCR / Mock ASR，远程小V问答，真实 AlarmManager 提醒调度。</string>
 </resources>

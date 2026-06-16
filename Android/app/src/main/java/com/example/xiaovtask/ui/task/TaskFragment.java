@@ -19,6 +19,7 @@ import com.example.xiaovtask.common.AppResult;
 import com.example.xiaovtask.di.ServiceLocator;
 import com.example.xiaovtask.model.DeleteCardResult;
 import com.example.xiaovtask.model.LearningActionCard;
+import com.example.xiaovtask.ui.main.MainActivity;
 
 import java.util.List;
 
@@ -27,7 +28,7 @@ public class TaskFragment extends Fragment {
     private RecyclerView taskRecyclerView;
     private ProgressBar loadingProgress;
     private TextView messageText;
-    private Button addTestTaskButton;
+    private Button createFromNoticeButton;
     private TaskAdapter taskAdapter;
     private TaskViewModel taskViewModel;
     private Observer<AppResult<List<LearningActionCard>>> taskObserver;
@@ -58,7 +59,7 @@ public class TaskFragment extends Fragment {
         taskRecyclerView = view.findViewById(R.id.taskRecyclerView);
         loadingProgress = view.findViewById(R.id.taskLoadingProgress);
         messageText = view.findViewById(R.id.taskMessageText);
-        addTestTaskButton = view.findViewById(R.id.addTestTaskButton);
+        createFromNoticeButton = view.findViewById(R.id.createFromNoticeButton);
     }
 
     private void setupRecyclerView() {
@@ -76,7 +77,11 @@ public class TaskFragment extends Fragment {
         });
         taskRecyclerView.setLayoutManager(new LinearLayoutManager(getActivity()));
         taskRecyclerView.setAdapter(taskAdapter);
-        addTestTaskButton.setOnClickListener(view -> taskViewModel.addTestTask());
+        createFromNoticeButton.setOnClickListener(view -> {
+            if (getActivity() instanceof MainActivity) {
+                ((MainActivity) getActivity()).openInputPage();
+            }
+        });
     }
 
     private void setupViewModel() {

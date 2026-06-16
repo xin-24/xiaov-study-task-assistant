@@ -14,8 +14,8 @@ import com.example.xiaovtask.repository.SqliteChatRepository;
 import com.example.xiaovtask.repository.SqliteTaskRepository;
 import com.example.xiaovtask.repository.SqliteReminderRepository;
 import com.example.xiaovtask.repository.TaskRepository;
-import com.example.xiaovtask.service.ai.MockNoticeAnalyzer;
 import com.example.xiaovtask.service.ai.NoticeAnalyzer;
+import com.example.xiaovtask.service.ai.RemoteNoticeAnalyzer;
 import com.example.xiaovtask.service.ask.AskVService;
 import com.example.xiaovtask.service.ask.RemoteAskVService;
 import com.example.xiaovtask.service.reminder.AlarmReminderScheduler;
@@ -165,7 +165,7 @@ public final class ServiceLocator {
 
     private static synchronized NoticeAnalyzer provideNoticeAnalyzer() {
         if (noticeAnalyzer == null) {
-            noticeAnalyzer = new MockNoticeAnalyzer(provideAppExecutors());
+            noticeAnalyzer = new RemoteNoticeAnalyzer(provideAppExecutors());
         }
         return noticeAnalyzer;
     }

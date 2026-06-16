@@ -1,0 +1,86 @@
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.services.notice_recognition import NoticeRecognitionService
+
+
+def test_notice_recognition_extracts_task_fields(monkeypatch) -> None:
+    async def fake_request_model(self, raw_text: str) -> str:
+        return """
+        {
+          "title": "提交数据结构课程设计报告",
+          "subject": "数据结构",
+          "deadline_text": "2026年6月20日下午6点",
+          "deadline": 1781949600000,
+          "reminder_before_minutes": 120,
+          "suggested_subtasks": ["完成报告正文", "检查格式", "按要求提交并确认成功"]
+        }
+        """
+
+    monkeypatch.setattr(NoticeRecognitionService, "_request_model", fake_request_model)
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/v1/ai/notice/recognize",
+        json={"raw_text": "请在2026年6月20日下午6点前提交数据结构课程设计报告，提前2小时提醒。"},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    expected_deadline = datetime(2026, 6, 20, 18, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
+    assert data["raw_text"]
+    assert data["subject"] == "数据结构"
+    assert "课程设计报告" in data["title"]
+    assert data["deadline"] == int(expected_deadline.timestamp() * 1000)
+    assert data["reminder_before_minutes"] == 120
+    assert data["suggested_subtasks"]
+
+
+def test_notice_recognition_normalizes_relative_deadline(monkeypatch) -> None:
+    async def fake_request_model(self, raw_text: str) -> str:
+        return """
+        {
+          "title": "完成数学作业",
+          "subject": "数学",
+          "deadline_text": "明天下午5点",
+          "deadline": 1794808800000,
+          "reminder_before_minutes": 60,
+          "suggested_subtasks": ["完成习题", "检查答案", "提交作业"]
+        }
+        """
+
+    def fake_now(self) -> datetime:
+        return datetime(2026, 6, 16, 21, 55, tzinfo=ZoneInfo("Asia/Shanghai"))
+
+    monkeypatch.setattr(NoticeRecognitionService, "_request_model", fake_request_model)
+    monkeypatch.setattr(NoticeRecognitionService, "_now", fake_now)
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/v1/ai/notice/recognize",
+        json={"raw_text": "明天下午5点前完成数学作业，提前1小时提醒"},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    expected_deadline = datetime(2026, 6, 17, 17, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
+    assert data["deadline"] == int(expected_deadline.timestamp() * 1000)
+
+
+def test_notice_recognition_rejects_invalid_model_json(monkeypatch) -> None:
+    async def fake_request_model(self, raw_text: str) -> str:
+        return "我觉得这个任务挺重要的"
+
+    monkeypatch.setattr(NoticeRecognitionService, "_request_model", fake_request_model)
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/v1/ai/notice/recognize",
+        json={"raw_text": "明天下午5点前完成数学练习册第3页，记得提前提醒。"},
+    )
+
+    assert response.status_code == 502
+    assert "JSON" in response.json()["detail"]
