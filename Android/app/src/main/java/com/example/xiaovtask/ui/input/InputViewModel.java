@@ -1,5 +1,7 @@
 package com.example.xiaovtask.ui.input;
 
+import android.net.Uri;
+
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
@@ -25,5 +27,13 @@ public class InputViewModel {
             return;
         }
         noticeRepository.analyzeNotice(rawText, recognitionResult::setValue);
+    }
+
+    public void analyzeNoticeImage(Uri imageUri) {
+        if (imageUri == null) {
+            recognitionResult.setValue(AppResult.empty("请选择通知图片"));
+            return;
+        }
+        noticeRepository.analyzeNoticeImage(imageUri, recognitionResult::setValue);
     }
 }

@@ -9,6 +9,7 @@ from app.core.config import settings
 from app.schemas.chat import ChatCompletionRequest, ChatMessage
 from app.schemas.notice import NoticeRecognitionResponse
 from app.services.vivo_llm import VivoLlmService
+from app.services.vivo_ocr import VivoOcrService
 
 
 class NoticeRecognitionError(RuntimeError):
@@ -55,13 +56,13 @@ class NoticeRecognitionService:
         content = await self._request_model(raw_text)
         payload = self._parse_json_object(content)
         payload["raw_text"] = raw_text
-        normalized_deadline = self._normalize_deadline(raw_text, payload)
-        if normalized_deadline is not None:
-            payload["deadline"] = normalized_deadline
-        try:
-            return NoticeRecognitionResponse.model_validate(payload)
-        except ValidationError as exc:
-            raise NoticeRecognitionError(f"大模型返回的任务字段不完整：{exc}") from exc
+        return self._build_response(payload)
+
+    async def recognize_image(self, image_bytes: bytes, _content_type: str) -> NoticeRecognitionResponse:
+        raw_text = (await self._request_ocr_text(image_bytes)).strip()
+        if not raw_text:
+            raise NoticeRecognitionError("OCR没有从图片中识别出通知文本")
+        return await self.recognize(raw_text)
 
     async def _request_model(self, raw_text: str) -> str:
         service = VivoLlmService()
@@ -76,6 +77,9 @@ class NoticeRecognitionService:
             )
         )
         return response.content
+
+    async def _request_ocr_text(self, image_bytes: bytes) -> str:
+        return await VivoOcrService().recognize_text(image_bytes)
 
     def _build_system_prompt(self) -> str:
         now = datetime.now(self.timezone).strftime("%Y-%m-%d %H:%M")
@@ -112,6 +116,16 @@ class NoticeRecognitionService:
         if not isinstance(parsed, dict):
             raise NoticeRecognitionError("大模型返回的不是JSON对象")
         return parsed
+
+    def _build_response(self, payload: dict) -> NoticeRecognitionResponse:
+        raw_text = str(payload.get("raw_text") or "").strip()
+        normalized_deadline = self._normalize_deadline(raw_text, payload)
+        if normalized_deadline is not None:
+            payload["deadline"] = normalized_deadline
+        try:
+            return NoticeRecognitionResponse.model_validate(payload)
+        except ValidationError as exc:
+            raise NoticeRecognitionError(f"大模型返回的任务字段不完整：{exc}") from exc
 
     def _normalize_deadline(self, raw_text: str, payload: dict) -> int | None:
         now = self._now()

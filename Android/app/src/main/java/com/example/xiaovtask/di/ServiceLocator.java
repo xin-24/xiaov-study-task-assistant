@@ -165,7 +165,7 @@ public final class ServiceLocator {
 
     private static synchronized NoticeAnalyzer provideNoticeAnalyzer() {
         if (noticeAnalyzer == null) {
-            noticeAnalyzer = new RemoteNoticeAnalyzer(provideAppExecutors());
+            noticeAnalyzer = new RemoteNoticeAnalyzer(appContext, provideAppExecutors());
         }
         return noticeAnalyzer;
     }

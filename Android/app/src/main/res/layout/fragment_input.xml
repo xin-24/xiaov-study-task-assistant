@@ -34,6 +34,13 @@
         android:layout_marginTop="16dp"
         android:text="@string/analyze_notice" />
 
+    <Button
+        android:id="@+id/uploadNoticeImageButton"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="10dp"
+        android:text="@string/upload_notice_image" />
+
     <ProgressBar
         android:id="@+id/inputProgressBar"
         android:layout_width="40dp"

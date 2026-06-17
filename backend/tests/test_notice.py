@@ -70,6 +70,54 @@ def test_notice_recognition_normalizes_relative_deadline(monkeypatch) -> None:
     assert data["deadline"] == int(expected_deadline.timestamp() * 1000)
 
 
+def test_notice_image_recognition_extracts_task_fields(monkeypatch) -> None:
+    async def fake_request_ocr_text(self, image_bytes: bytes) -> str:
+        assert image_bytes == b"fake-image"
+        return "请在2026年6月20日下午6点前提交数据结构课程设计报告，提前2小时提醒。"
+
+    async def fake_request_model(self, raw_text: str) -> str:
+        assert raw_text == "请在2026年6月20日下午6点前提交数据结构课程设计报告，提前2小时提醒。"
+        return """
+        {
+          "title": "提交数据结构课程设计报告",
+          "subject": "数据结构",
+          "deadline_text": "2026年6月20日下午6点",
+          "deadline": 1781949600000,
+          "reminder_before_minutes": 120,
+          "suggested_subtasks": ["完成报告正文", "检查格式", "按要求提交并确认成功"]
+        }
+        """
+
+    monkeypatch.setattr(NoticeRecognitionService, "_request_ocr_text", fake_request_ocr_text)
+    monkeypatch.setattr(NoticeRecognitionService, "_request_model", fake_request_model)
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/v1/ai/notice/recognize-image",
+        content=b"fake-image",
+        headers={"Content-Type": "image/png"},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    expected_deadline = datetime(2026, 6, 20, 18, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
+    assert "课程设计报告" in data["title"]
+    assert data["raw_text"].startswith("请在2026年6月20日")
+    assert data["deadline"] == int(expected_deadline.timestamp() * 1000)
+
+
+def test_notice_image_recognition_rejects_non_image() -> None:
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/v1/ai/notice/recognize-image",
+        content=b"not-image",
+        headers={"Content-Type": "text/plain"},
+    )
+
+    assert response.status_code == 415
+
+
 def test_notice_recognition_rejects_invalid_model_json(monkeypatch) -> None:
     async def fake_request_model(self, raw_text: str) -> str:
         return "我觉得这个任务挺重要的"

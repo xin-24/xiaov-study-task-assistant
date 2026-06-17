@@ -1,6 +1,9 @@
 package com.example.xiaovtask.ui.input;
 
+import android.app.Activity;
 import android.app.Fragment;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -20,10 +23,13 @@ import com.example.xiaovtask.ui.main.MainActivity;
 
 @SuppressWarnings("deprecation")
 public class InputFragment extends Fragment {
+    private static final int REQUEST_PICK_NOTICE_IMAGE = 1001;
+
     private EditText noticeEditText;
     private TextView messageText;
     private ProgressBar progressBar;
     private Button analyzeButton;
+    private Button uploadImageButton;
     private InputViewModel viewModel;
     private Observer<AppResult<RecognitionResult>> recognitionObserver;
 
@@ -34,7 +40,22 @@ public class InputFragment extends Fragment {
         setupViewModel();
         noticeEditText.setText(R.string.input_sample_notice);
         analyzeButton.setOnClickListener(button -> analyzeNotice());
+        uploadImageButton.setOnClickListener(button -> openImagePicker());
         return view;
+    }
+
+    @Override
+    public void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_PICK_NOTICE_IMAGE || resultCode != Activity.RESULT_OK || data == null) {
+            return;
+        }
+        Uri imageUri = data.getData();
+        if (imageUri == null) {
+            return;
+        }
+        persistImageReadPermission(data, imageUri);
+        viewModel.analyzeNoticeImage(imageUri);
     }
 
     @Override
@@ -50,6 +71,7 @@ public class InputFragment extends Fragment {
         messageText = view.findViewById(R.id.inputMessageText);
         progressBar = view.findViewById(R.id.inputProgressBar);
         analyzeButton = view.findViewById(R.id.analyzeNoticeButton);
+        uploadImageButton = view.findViewById(R.id.uploadNoticeImageButton);
     }
 
     private void setupViewModel() {
@@ -62,15 +84,40 @@ public class InputFragment extends Fragment {
         viewModel.analyzeNotice(noticeEditText.getText().toString());
     }
 
+    private void openImagePicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(Intent.createChooser(intent, getString(R.string.upload_notice_image)), REQUEST_PICK_NOTICE_IMAGE);
+    }
+
+    private void persistImageReadPermission(Intent data, Uri imageUri) {
+        if (getActivity() == null) {
+            return;
+        }
+        int flags = data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
+        if (flags == 0) {
+            return;
+        }
+        try {
+            getActivity().getContentResolver().takePersistableUriPermission(imageUri, flags);
+        } catch (SecurityException ignored) {
+            // Temporary read permission is enough for the immediate upload.
+        }
+    }
+
     private void renderRecognitionResult(AppResult<RecognitionResult> result) {
         if (result.getStatus() == AppResult.Status.LOADING) {
             progressBar.setVisibility(View.VISIBLE);
             analyzeButton.setEnabled(false);
+            uploadImageButton.setEnabled(false);
             messageText.setVisibility(View.GONE);
             return;
         }
         progressBar.setVisibility(View.GONE);
         analyzeButton.setEnabled(true);
+        uploadImageButton.setEnabled(true);
         if (result.getStatus() == AppResult.Status.SUCCESS) {
             ((MainActivity) getActivity()).openConfirmPage(result.getData());
             return;

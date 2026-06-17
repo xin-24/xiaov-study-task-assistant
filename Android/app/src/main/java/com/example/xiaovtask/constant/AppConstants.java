@@ -7,6 +7,7 @@ public final class AppConstants {
     public static final String ASK_V_CHAT_PATH = "/ai/chat";
     public static final String ASK_V_CHAT_STREAM_PATH = "/ai/chat/stream";
     public static final String NOTICE_RECOGNIZE_PATH = "/ai/notice/recognize";
+    public static final String NOTICE_RECOGNIZE_IMAGE_PATH = "/ai/notice/recognize-image";
 
     private AppConstants() {
     }

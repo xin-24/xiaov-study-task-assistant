@@ -1,6 +1,9 @@
 package com.example.xiaovtask.service.ai;
 
+import android.content.Context;
+import android.net.Uri;
 import android.util.Log;
+import android.webkit.MimeTypeMap;
 
 import com.example.xiaovtask.BuildConfig;
 import com.example.xiaovtask.common.AppCallback;
@@ -13,6 +16,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -28,25 +32,35 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
     private static final int READ_TIMEOUT_MS = 30_000;
 
     private final AppExecutors appExecutors;
-    private final List<String> recognizeUrls;
+    private final Context appContext;
+    private final List<String> recognizeTextUrls;
+    private final List<String> recognizeImageUrls;
 
-    public RemoteNoticeAnalyzer(AppExecutors appExecutors) {
+    public RemoteNoticeAnalyzer(Context context, AppExecutors appExecutors) {
         this.appExecutors = appExecutors;
-        this.recognizeUrls = buildRecognizeUrls();
+        this.appContext = context.getApplicationContext();
+        this.recognizeTextUrls = buildRecognizeUrls(AppConstants.NOTICE_RECOGNIZE_PATH);
+        this.recognizeImageUrls = buildRecognizeUrls(AppConstants.NOTICE_RECOGNIZE_IMAGE_PATH);
     }
 
     @Override
     public void analyzeNotice(String rawText, AppCallback<RecognitionResult> callback) {
         appExecutors.mainThread(() -> callback.onResult(AppResult.loading()));
-        appExecutors.networkIO(() -> requestRecognition(rawText, callback));
+        appExecutors.networkIO(() -> requestTextRecognition(rawText, callback));
     }
 
-    private void requestRecognition(String rawText, AppCallback<RecognitionResult> callback) {
+    @Override
+    public void analyzeNoticeImage(Uri imageUri, AppCallback<RecognitionResult> callback) {
+        appExecutors.mainThread(() -> callback.onResult(AppResult.loading()));
+        appExecutors.networkIO(() -> requestImageRecognition(imageUri, callback));
+    }
+
+    private void requestTextRecognition(String rawText, AppCallback<RecognitionResult> callback) {
         Exception lastConnectionException = null;
-        for (String recognizeUrl : recognizeUrls) {
+        for (String recognizeUrl : recognizeTextUrls) {
             try {
                 Log.d(TAG, "Requesting notice recognition: " + recognizeUrl);
-                if (requestRecognitionFromUrl(recognizeUrl, rawText, callback)) {
+                if (requestTextRecognitionFromUrl(recognizeUrl, rawText, callback)) {
                     return;
                 }
             } catch (Exception exception) {
@@ -61,7 +75,27 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
         )));
     }
 
-    private boolean requestRecognitionFromUrl(
+    private void requestImageRecognition(Uri imageUri, AppCallback<RecognitionResult> callback) {
+        Exception lastConnectionException = null;
+        for (String recognizeUrl : recognizeImageUrls) {
+            try {
+                Log.d(TAG, "Requesting notice image recognition: " + recognizeUrl);
+                if (requestImageRecognitionFromUrl(recognizeUrl, imageUri, callback)) {
+                    return;
+                }
+            } catch (Exception exception) {
+                Log.e(TAG, "Notice image recognition request failed: " + recognizeUrl, exception);
+                lastConnectionException = exception;
+            }
+        }
+        Exception failure = lastConnectionException;
+        appExecutors.mainThread(() -> callback.onResult(AppResult.error(
+                "无法上传图片到任务识别后端，请确认 Python 服务已启动，并已执行 adb reverse tcp:8000 tcp:8000",
+                failure
+        )));
+    }
+
+    private boolean requestTextRecognitionFromUrl(
             String recognizeUrl,
             String rawText,
             AppCallback<RecognitionResult> callback
@@ -97,21 +131,58 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
         }
     }
 
-    private List<String> buildRecognizeUrls() {
+    private boolean requestImageRecognitionFromUrl(
+            String recognizeUrl,
+            Uri imageUri,
+            AppCallback<RecognitionResult> callback
+    ) throws Exception {
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL(recognizeUrl);
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            connection.setReadTimeout(READ_TIMEOUT_MS);
+            connection.setDoOutput(true);
+            connection.setChunkedStreamingMode(0);
+            connection.setRequestProperty("Content-Type", resolveImageContentType(imageUri));
+            connection.setRequestProperty("Accept", "application/json");
+
+            writeImageBody(connection, imageUri);
+            int responseCode = connection.getResponseCode();
+            String responseBody = readBody(responseCode >= 200 && responseCode < 300
+                    ? connection.getInputStream()
+                    : connection.getErrorStream());
+            if (responseCode >= 200 && responseCode < 300) {
+                RecognitionResult result = parseRecognitionResult("图片通知", responseBody);
+                appExecutors.mainThread(() -> callback.onResult(AppResult.success(result)));
+                return true;
+            }
+            String message = parseErrorMessage(responseBody, responseCode);
+            appExecutors.mainThread(() -> callback.onResult(AppResult.error(message, null)));
+            return true;
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
+    }
+
+    private List<String> buildRecognizeUrls(String path) {
         List<String> urls = new ArrayList<>();
-        addRecognizeUrl(urls, BuildConfig.BACKEND_REVERSE_BASE_URL);
-        addRecognizeUrl(urls, BuildConfig.BACKEND_BASE_URL);
-        addRecognizeUrl(urls, BuildConfig.BACKEND_LAN_BASE_URL);
+        addRecognizeUrl(urls, BuildConfig.BACKEND_REVERSE_BASE_URL, path);
+        addRecognizeUrl(urls, BuildConfig.BACKEND_BASE_URL, path);
+        addRecognizeUrl(urls, BuildConfig.BACKEND_LAN_BASE_URL, path);
         return urls;
     }
 
-    private void addRecognizeUrl(List<String> urls, String baseUrl) {
+    private void addRecognizeUrl(List<String> urls, String baseUrl, String path) {
         if (baseUrl == null || baseUrl.trim().isEmpty()) {
             return;
         }
         String recognizeUrl = baseUrl.trim()
                 + AppConstants.API_PREFIX
-                + AppConstants.NOTICE_RECOGNIZE_PATH;
+                + path;
         if (!urls.contains(recognizeUrl)) {
             urls.add(recognizeUrl);
         }
@@ -154,6 +225,37 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
         try (OutputStream outputStream = connection.getOutputStream()) {
             outputStream.write(bytes);
         }
+    }
+
+    private void writeImageBody(HttpURLConnection connection, Uri imageUri) throws Exception {
+        try (
+                InputStream inputStream = appContext.getContentResolver().openInputStream(imageUri);
+                OutputStream outputStream = connection.getOutputStream()
+        ) {
+            if (inputStream == null) {
+                throw new IOException("无法读取选择的图片");
+            }
+            byte[] buffer = new byte[8192];
+            int bytesRead;
+            while ((bytesRead = inputStream.read(buffer)) != -1) {
+                outputStream.write(buffer, 0, bytesRead);
+            }
+        }
+    }
+
+    private String resolveImageContentType(Uri imageUri) {
+        String contentType = appContext.getContentResolver().getType(imageUri);
+        if (contentType != null && contentType.startsWith("image/")) {
+            return contentType;
+        }
+        String extension = MimeTypeMap.getFileExtensionFromUrl(imageUri.toString());
+        if (extension != null && !extension.isEmpty()) {
+            String guessedType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension.toLowerCase());
+            if (guessedType != null && guessedType.startsWith("image/")) {
+                return guessedType;
+            }
+        }
+        return "image/jpeg";
     }
 
     private String readBody(InputStream inputStream) throws Exception {

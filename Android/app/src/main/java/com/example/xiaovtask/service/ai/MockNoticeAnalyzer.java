@@ -1,5 +1,7 @@
 package com.example.xiaovtask.service.ai;
 
+import android.net.Uri;
+
 import com.example.xiaovtask.common.AppCallback;
 import com.example.xiaovtask.common.AppResult;
 import com.example.xiaovtask.model.RecognitionResult;
@@ -36,6 +38,11 @@ public class MockNoticeAnalyzer implements NoticeAnalyzer {
                 ));
             }
         });
+    }
+
+    @Override
+    public void analyzeNoticeImage(Uri imageUri, AppCallback<RecognitionResult> callback) {
+        analyzeNotice("图片通知", callback);
     }
 
     private long createDeadlineMillis(int year, int month, int day, int hour, int minute) {
