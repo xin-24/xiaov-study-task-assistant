@@ -7,13 +7,16 @@ import com.example.xiaovtask.data.local.DBHelper;
 import com.example.xiaovtask.data.local.ReminderDao;
 import com.example.xiaovtask.data.local.SubTaskDao;
 import com.example.xiaovtask.data.local.TaskDao;
+import com.example.xiaovtask.data.local.UserProfileDao;
 import com.example.xiaovtask.repository.ChatRepository;
 import com.example.xiaovtask.repository.NoticeRepository;
 import com.example.xiaovtask.repository.ReminderRepository;
 import com.example.xiaovtask.repository.SqliteChatRepository;
 import com.example.xiaovtask.repository.SqliteTaskRepository;
 import com.example.xiaovtask.repository.SqliteReminderRepository;
+import com.example.xiaovtask.repository.SqliteUserProfileRepository;
 import com.example.xiaovtask.repository.TaskRepository;
+import com.example.xiaovtask.repository.UserProfileRepository;
 import com.example.xiaovtask.service.ai.NoticeAnalyzer;
 import com.example.xiaovtask.service.ai.RemoteNoticeAnalyzer;
 import com.example.xiaovtask.service.ask.AskVService;
@@ -30,9 +33,11 @@ public final class ServiceLocator {
     private static SubTaskDao subTaskDao;
     private static ReminderDao reminderDao;
     private static ChatMessageDao chatMessageDao;
+    private static UserProfileDao userProfileDao;
     private static TaskRepository taskRepository;
     private static ReminderRepository reminderRepository;
     private static ChatRepository chatRepository;
+    private static UserProfileRepository userProfileRepository;
     private static NoticeAnalyzer noticeAnalyzer;
     private static NoticeRepository noticeRepository;
     private static ReminderScheduler reminderScheduler;
@@ -120,11 +125,25 @@ public final class ServiceLocator {
             chatRepository = new SqliteChatRepository(
                     provideDBHelper(),
                     provideChatMessageDao(),
+                    provideTaskDao(),
+                    provideUserProfileDao(),
                     provideAskVService(),
                     provideAppExecutors()
             );
         }
         return chatRepository;
+    }
+
+    public static synchronized UserProfileRepository provideUserProfileRepository() {
+        ensureInitialized();
+        if (userProfileRepository == null) {
+            userProfileRepository = new SqliteUserProfileRepository(
+                    provideDBHelper(),
+                    provideUserProfileDao(),
+                    provideAppExecutors()
+            );
+        }
+        return userProfileRepository;
     }
 
     private static synchronized DBHelper provideDBHelper() {
@@ -161,6 +180,13 @@ public final class ServiceLocator {
             chatMessageDao = new ChatMessageDao();
         }
         return chatMessageDao;
+    }
+
+    private static synchronized UserProfileDao provideUserProfileDao() {
+        if (userProfileDao == null) {
+            userProfileDao = new UserProfileDao();
+        }
+        return userProfileDao;
     }
 
     private static synchronized NoticeAnalyzer provideNoticeAnalyzer() {
