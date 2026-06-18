@@ -11,50 +11,65 @@
         android:layout_height="0dp"
         android:layout_weight="1" />
 
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/stroke" />
+
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="64dp"
-        android:background="@color/nav_surface"
-        android:orientation="horizontal">
+        android:layout_height="70dp"
+        android:background="@drawable/bg_nav"
+        android:orientation="horizontal"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp">
 
         <TextView
             android:id="@+id/navHome"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            android:drawableTop="@drawable/ic_nav_home"
+            android:drawablePadding="3dp"
             android:gravity="center"
             android:text="@string/nav_home"
             android:textColor="@color/text_secondary"
-            android:textSize="14sp" />
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/navTask"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            android:drawableTop="@drawable/ic_nav_task"
+            android:drawablePadding="3dp"
             android:gravity="center"
             android:text="@string/nav_task"
             android:textColor="@color/text_secondary"
-            android:textSize="14sp" />
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/navAskV"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            android:drawableTop="@drawable/ic_nav_ask"
+            android:drawablePadding="3dp"
             android:gravity="center"
             android:text="@string/nav_ask_v"
             android:textColor="@color/text_secondary"
-            android:textSize="14sp" />
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/navMine"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            android:drawableTop="@drawable/ic_nav_mine"
+            android:drawablePadding="3dp"
             android:gravity="center"
             android:text="@string/nav_mine"
             android:textColor="@color/text_secondary"
-            android:textSize="14sp" />
+            android:textSize="12sp" />
     </LinearLayout>
 </LinearLayout>

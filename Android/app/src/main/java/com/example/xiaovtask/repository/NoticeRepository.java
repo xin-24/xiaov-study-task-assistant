@@ -20,4 +20,8 @@ public class NoticeRepository {
     public void analyzeNoticeImage(Uri imageUri, AppCallback<RecognitionResult> callback) {
         noticeAnalyzer.analyzeNoticeImage(imageUri, callback);
     }
+
+    public void analyzeNoticeAudio(Uri audioUri, AppCallback<RecognitionResult> callback) {
+        noticeAnalyzer.analyzeNoticeAudio(audioUri, callback);
+    }
 }

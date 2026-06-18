@@ -1,5 +1,6 @@
 package com.example.xiaovtask.ui.ask;
 
+import android.app.AlertDialog;
 import android.app.Fragment;
 import android.os.Bundle;
 import android.view.LayoutInflater;
@@ -19,6 +20,7 @@ import com.example.xiaovtask.R;
 import com.example.xiaovtask.common.AppResult;
 import com.example.xiaovtask.di.ServiceLocator;
 import com.example.xiaovtask.model.ChatMessage;
+import com.example.xiaovtask.model.TaskAction;
 
 import java.util.List;
 
@@ -29,9 +31,12 @@ public class AskVFragment extends Fragment {
     private EditText questionEditText;
     private ProgressBar progressBar;
     private Button sendButton;
+    private Button clearButton;
     private ChatMessageAdapter messageAdapter;
     private AskVViewModel viewModel;
     private Observer<AppResult<List<ChatMessage>>> messageObserver;
+    private Observer<TaskAction> actionObserver;
+    private Observer<String> taskOperationObserver;
 
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
@@ -40,6 +45,7 @@ public class AskVFragment extends Fragment {
         setupMessages();
         setupViewModel();
         sendButton.setOnClickListener(button -> sendQuestion());
+        clearButton.setOnClickListener(button -> showClearDialog());
         viewModel.loadMessages();
         return view;
     }
@@ -48,6 +54,12 @@ public class AskVFragment extends Fragment {
     public void onDestroyView() {
         if (viewModel != null && messageObserver != null) {
             viewModel.getMessageResult().removeObserver(messageObserver);
+        }
+        if (viewModel != null && actionObserver != null) {
+            viewModel.getActionResult().removeObserver(actionObserver);
+        }
+        if (viewModel != null && taskOperationObserver != null) {
+            viewModel.getTaskOperationResult().removeObserver(taskOperationObserver);
         }
         super.onDestroyView();
     }
@@ -58,6 +70,7 @@ public class AskVFragment extends Fragment {
         questionEditText = view.findViewById(R.id.askQuestionEditText);
         progressBar = view.findViewById(R.id.askProgressBar);
         sendButton = view.findViewById(R.id.askSendButton);
+        clearButton = view.findViewById(R.id.askClearButton);
     }
 
     private void setupMessages() {
@@ -69,9 +82,17 @@ public class AskVFragment extends Fragment {
     }
 
     private void setupViewModel() {
-        viewModel = new AskVViewModel(ServiceLocator.provideChatRepository());
+        viewModel = new AskVViewModel(
+                ServiceLocator.provideChatRepository(),
+                ServiceLocator.provideTaskRepository(),
+                ServiceLocator.provideAskVService()
+        );
         messageObserver = this::renderMessages;
         viewModel.getMessageResult().observeForever(messageObserver);
+        actionObserver = this::showActionConfirmation;
+        viewModel.getActionResult().observeForever(actionObserver);
+        taskOperationObserver = this::showTaskOperationResult;
+        viewModel.getTaskOperationResult().observeForever(taskOperationObserver);
     }
 
     private void sendQuestion() {
@@ -82,6 +103,18 @@ public class AskVFragment extends Fragment {
         }
         questionEditText.setText("");
         viewModel.ask(question);
+    }
+
+    private void showClearDialog() {
+        if (getActivity() == null) {
+            return;
+        }
+        new AlertDialog.Builder(getActivity())
+                .setTitle(R.string.ask_clear_title)
+                .setMessage(R.string.ask_clear_message)
+                .setNegativeButton(R.string.ask_clear_cancel, null)
+                .setPositiveButton(R.string.ask_clear_confirm, (dialog, which) -> viewModel.clearMessages())
+                .show();
     }
 
     private void renderMessages(AppResult<List<ChatMessage>> result) {
@@ -107,11 +140,13 @@ public class AskVFragment extends Fragment {
     private void showLoading() {
         progressBar.setVisibility(View.VISIBLE);
         sendButton.setEnabled(false);
+        clearButton.setEnabled(false);
     }
 
     private void showMessages(List<ChatMessage> messages, boolean streaming) {
         progressBar.setVisibility(streaming ? View.VISIBLE : View.GONE);
         sendButton.setEnabled(!streaming);
+        clearButton.setEnabled(!streaming && messages != null && !messages.isEmpty());
         emptyText.setVisibility(View.GONE);
         messageRecyclerView.setVisibility(View.VISIBLE);
         messageAdapter.submitMessages(messages);
@@ -121,6 +156,7 @@ public class AskVFragment extends Fragment {
     private void showEmpty(String message) {
         progressBar.setVisibility(View.GONE);
         sendButton.setEnabled(true);
+        clearButton.setEnabled(false);
         messageRecyclerView.setVisibility(View.GONE);
         emptyText.setVisibility(View.VISIBLE);
         emptyText.setText(message == null ? getString(R.string.ask_empty_message) : message);
@@ -129,6 +165,7 @@ public class AskVFragment extends Fragment {
     private void showError(String message) {
         progressBar.setVisibility(View.GONE);
         sendButton.setEnabled(true);
+        clearButton.setEnabled(true);
         Toast.makeText(
                 getActivity(),
                 message == null ? getString(R.string.ask_error) : message,
@@ -142,5 +179,42 @@ public class AskVFragment extends Fragment {
             return;
         }
         messageRecyclerView.post(() -> messageRecyclerView.scrollToPosition(itemCount - 1));
+    }
+
+    private void showActionConfirmation(TaskAction action) {
+        if (getActivity() == null) return;
+        String actionLabel = getActionLabel(action.getAction());
+        String target = action.getTargetTask();
+        String message = target.isEmpty()
+                ? action.getReply()
+                : "检测到你要" + actionLabel + "「" + target + "」任务\n\n" + action.getReply();
+
+        new AlertDialog.Builder(getActivity())
+                .setTitle("小V任务操作")
+                .setMessage(message)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确认执行", (dialog, which) -> {
+                    viewModel.executeTaskAction(action);
+                })
+                .show();
+    }
+
+    private void showTaskOperationResult(String message) {
+        if (message != null && !message.isEmpty()) {
+            Toast.makeText(getActivity(), message, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private String getActionLabel(String action) {
+        switch (action) {
+            case "complete": return "完成";
+            case "start": return "开始";
+            case "cancel": return "取消";
+            case "delete": return "删除";
+            case "query": return "查询";
+            case "modify": return "修改";
+            case "remind": return "设置提醒";
+            default: return "操作";
+        }
     }
 }

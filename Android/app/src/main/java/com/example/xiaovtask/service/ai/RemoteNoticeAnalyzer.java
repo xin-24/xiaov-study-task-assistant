@@ -23,8 +23,13 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
+import java.util.regex.Pattern;
 
 public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
     private static final String TAG = "RemoteNoticeAnalyzer";
@@ -35,12 +40,20 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
     private final Context appContext;
     private final List<String> recognizeTextUrls;
     private final List<String> recognizeImageUrls;
+    private final List<String> recognizeAudioUrls;
+    private final Pattern datePattern = Pattern.compile(
+            "(\\d{4}[年\\-/.])?\\d{1,2}[月\\-/.]\\d{1,2}|明天|后天|大后天|今天|今晚|下周[一二三四五六日天1-7]|本周[一二三四五六日天1-7]|周[一二三四五六日天1-7]|星期[一二三四五六日天1-7]"
+    );
+    private final Pattern timePattern = Pattern.compile(
+            "\\d{1,2}\\s*[:：]\\s*\\d{1,2}|\\d{1,2}\\s*(点|时)"
+    );
 
     public RemoteNoticeAnalyzer(Context context, AppExecutors appExecutors) {
         this.appExecutors = appExecutors;
         this.appContext = context.getApplicationContext();
         this.recognizeTextUrls = buildRecognizeUrls(AppConstants.NOTICE_RECOGNIZE_PATH);
         this.recognizeImageUrls = buildRecognizeUrls(AppConstants.NOTICE_RECOGNIZE_IMAGE_PATH);
+        this.recognizeAudioUrls = buildRecognizeUrls(AppConstants.NOTICE_RECOGNIZE_AUDIO_PATH);
     }
 
     @Override
@@ -53,6 +66,12 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
     public void analyzeNoticeImage(Uri imageUri, AppCallback<RecognitionResult> callback) {
         appExecutors.mainThread(() -> callback.onResult(AppResult.loading()));
         appExecutors.networkIO(() -> requestImageRecognition(imageUri, callback));
+    }
+
+    @Override
+    public void analyzeNoticeAudio(Uri audioUri, AppCallback<RecognitionResult> callback) {
+        appExecutors.mainThread(() -> callback.onResult(AppResult.loading()));
+        appExecutors.networkIO(() -> requestAudioRecognition(audioUri, callback));
     }
 
     private void requestTextRecognition(String rawText, AppCallback<RecognitionResult> callback) {
@@ -95,6 +114,26 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
         )));
     }
 
+    private void requestAudioRecognition(Uri audioUri, AppCallback<RecognitionResult> callback) {
+        Exception lastConnectionException = null;
+        for (String recognizeUrl : recognizeAudioUrls) {
+            try {
+                Log.d(TAG, "Requesting notice audio recognition: " + recognizeUrl);
+                if (requestAudioRecognitionFromUrl(recognizeUrl, audioUri, callback)) {
+                    return;
+                }
+            } catch (Exception exception) {
+                Log.e(TAG, "Notice audio recognition request failed: " + recognizeUrl, exception);
+                lastConnectionException = exception;
+            }
+        }
+        Exception failure = lastConnectionException;
+        appExecutors.mainThread(() -> callback.onResult(AppResult.error(
+                "无法上传音频到任务识别后端，请确认 Python 服务已启动",
+                failure
+        )));
+    }
+
     private boolean requestTextRecognitionFromUrl(
             String recognizeUrl,
             String rawText,
@@ -117,7 +156,7 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
                     ? connection.getInputStream()
                     : connection.getErrorStream());
             if (responseCode >= 200 && responseCode < 300) {
-                RecognitionResult result = parseRecognitionResult(rawText, responseBody);
+                RecognitionResult result = parseRecognitionResult(rawText, "文字输入通知", responseBody);
                 appExecutors.mainThread(() -> callback.onResult(AppResult.success(result)));
                 return true;
             }
@@ -154,7 +193,7 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
                     ? connection.getInputStream()
                     : connection.getErrorStream());
             if (responseCode >= 200 && responseCode < 300) {
-                RecognitionResult result = parseRecognitionResult("图片通知", responseBody);
+                RecognitionResult result = parseRecognitionResult("图片通知", "图片通知（OCR截图）", responseBody);
                 appExecutors.mainThread(() -> callback.onResult(AppResult.success(result)));
                 return true;
             }
@@ -166,6 +205,58 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
                 connection.disconnect();
             }
         }
+    }
+
+    private boolean requestAudioRecognitionFromUrl(
+            String recognizeUrl,
+            Uri audioUri,
+            AppCallback<RecognitionResult> callback
+    ) throws Exception {
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL(recognizeUrl);
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            connection.setReadTimeout(60_000); // ASR may take longer
+            connection.setDoOutput(true);
+            connection.setChunkedStreamingMode(0);
+            connection.setRequestProperty("Content-Type", resolveAudioContentType(audioUri));
+            connection.setRequestProperty("Accept", "application/json");
+
+            writeImageBody(connection, audioUri); // reuse same body writing logic
+            int responseCode = connection.getResponseCode();
+            String responseBody = readBody(responseCode >= 200 && responseCode < 300
+                    ? connection.getInputStream()
+                    : connection.getErrorStream());
+            if (responseCode >= 200 && responseCode < 300) {
+                RecognitionResult result = parseRecognitionResult("语音通知", "语音通知（ASR转写）", responseBody);
+                appExecutors.mainThread(() -> callback.onResult(AppResult.success(result)));
+                return true;
+            }
+            String message = parseErrorMessage(responseBody, responseCode);
+            appExecutors.mainThread(() -> callback.onResult(AppResult.error(message, null)));
+            return true;
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
+    }
+
+    private String resolveAudioContentType(Uri audioUri) {
+        String contentType = appContext.getContentResolver().getType(audioUri);
+        if (contentType != null && contentType.startsWith("audio/")) {
+            return contentType;
+        }
+        String extension = MimeTypeMap.getFileExtensionFromUrl(audioUri.toString());
+        if (extension != null && !extension.isEmpty()) {
+            String guessedType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension.toLowerCase());
+            if (guessedType != null && guessedType.startsWith("audio/")) {
+                return guessedType;
+            }
+        }
+        return "audio/wav";
     }
 
     private List<String> buildRecognizeUrls(String path) {
@@ -194,30 +285,119 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
                 .toString();
     }
 
-    private RecognitionResult parseRecognitionResult(String fallbackRawText, String responseBody) throws Exception {
+    private RecognitionResult parseRecognitionResult(
+            String fallbackRawText,
+            String fallbackSourceType,
+            String responseBody
+    ) throws Exception {
         JSONObject jsonObject = new JSONObject(responseBody);
         RecognitionResult result = new RecognitionResult();
-        result.setRawText(jsonObject.optString("raw_text", fallbackRawText));
+        String rawText = jsonObject.optString("raw_text", fallbackRawText);
+        long deadline = jsonObject.optLong("deadline", 0L);
+        result.setRawText(rawText);
         result.setTitle(jsonObject.optString("title", ""));
         result.setSubject(jsonObject.optString("subject", ""));
-        result.setDeadline(jsonObject.optLong("deadline", 0L));
+        result.setDeadline(deadline);
         result.setReminderBeforeMinutes(jsonObject.optInt("reminder_before_minutes", 60));
-        result.setSuggestedSubtasks(readSubtasks(jsonObject.optJSONArray("suggested_subtasks")));
+        result.setSourceType(jsonObject.optString("source_type", fallbackSourceType));
+        result.setEvidenceText(readEvidenceText(jsonObject.optString("evidence_text", ""), rawText));
+        result.setAiInference(readAiInference(jsonObject.optString("ai_inference", ""), deadline));
+        String submitEntry = jsonObject.optString("submit_entry", "").trim();
+        boolean deadlineTimeDefaulted = jsonObject.has("deadline_time_defaulted")
+                ? jsonObject.optBoolean("deadline_time_defaulted")
+                : shouldDefaultDeadlineTime(rawText);
+        boolean submitEntryMissing = jsonObject.has("submit_entry_missing")
+                ? jsonObject.optBoolean("submit_entry_missing")
+                : submitEntry.isEmpty();
+        result.setSubmitEntry(submitEntry);
+        result.setDeadlineTimeDefaulted(deadlineTimeDefaulted);
+        result.setSubmitEntryMissing(submitEntryMissing);
+        result.setClarificationQuestions(readClarificationQuestions(
+                jsonObject.optJSONArray("clarification_questions"),
+                deadlineTimeDefaulted,
+                submitEntryMissing
+        ));
+        result.setSuggestedSubtasks(readStringList(jsonObject.optJSONArray("suggested_subtasks")));
+        // 置信度：保留原始JSON对象字符串
+        JSONObject confidenceObj = jsonObject.optJSONObject("confidence");
+        if (confidenceObj != null) {
+            result.setConfidenceJson(confidenceObj.toString());
+        }
+        // 材料清单
+        result.setMaterials(readStringList(jsonObject.optJSONArray("materials")));
+        // 紧急程度
+        result.setUrgency(jsonObject.optString("urgency", "normal"));
         return result;
     }
 
-    private List<String> readSubtasks(JSONArray jsonArray) {
-        List<String> subtasks = new ArrayList<>();
+    private String readEvidenceText(String evidenceText, String rawText) {
+        String normalizedEvidence = evidenceText == null ? "" : evidenceText.trim();
+        if (!normalizedEvidence.isEmpty()) {
+            return trimToLength(normalizedEvidence, 80);
+        }
+        return trimToLength(rawText == null ? "" : rawText.trim(), 80);
+    }
+
+    private String readAiInference(String aiInference, long deadline) {
+        String normalizedInference = aiInference == null ? "" : aiInference.trim();
+        if (!normalizedInference.isEmpty()) {
+            return trimToLength(normalizedInference, 80);
+        }
+        if (deadline <= 0) {
+            return "";
+        }
+        SimpleDateFormat formatter = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA);
+        formatter.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
+        return "DDL = " + formatter.format(new Date(deadline));
+    }
+
+    private String trimToLength(String value, int maxLength) {
+        if (value.length() <= maxLength) {
+            return value;
+        }
+        return value.substring(0, maxLength);
+    }
+
+    private List<String> readClarificationQuestions(
+            JSONArray jsonArray,
+            boolean deadlineTimeDefaulted,
+            boolean submitEntryMissing
+    ) {
+        List<String> questions = readStringList(jsonArray);
+        if (deadlineTimeDefaulted) {
+            addIfAbsent(questions, "未识别到具体提交时间，是否默认当天 23:59？");
+        }
+        if (submitEntryMissing) {
+            addIfAbsent(questions, "未识别到提交入口，是否稍后补充？");
+        }
+        return questions;
+    }
+
+    private void addIfAbsent(List<String> values, String value) {
+        if (!values.contains(value)) {
+            values.add(value);
+        }
+    }
+
+    private boolean shouldDefaultDeadlineTime(String rawText) {
+        if (rawText == null || rawText.trim().isEmpty()) {
+            return false;
+        }
+        return datePattern.matcher(rawText).find() && !timePattern.matcher(rawText).find();
+    }
+
+    private List<String> readStringList(JSONArray jsonArray) {
+        List<String> values = new ArrayList<>();
         if (jsonArray == null) {
-            return subtasks;
+            return values;
         }
         for (int i = 0; i < jsonArray.length(); i++) {
-            String subtask = jsonArray.optString(i, "").trim();
-            if (!subtask.isEmpty()) {
-                subtasks.add(subtask);
+            String value = jsonArray.optString(i, "").trim();
+            if (!value.isEmpty()) {
+                values.add(value);
             }
         }
-        return subtasks;
+        return values;
     }
 
     private void writeBody(HttpURLConnection connection, String body) throws Exception {

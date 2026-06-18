@@ -6,12 +6,13 @@ import android.database.sqlite.SQLiteOpenHelper;
 
 public class DBHelper extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "xiaov_task.db";
-    private static final int DATABASE_VERSION = 3;
+    private static final int DATABASE_VERSION = 8;
 
     public static final String TABLE_LEARNING_CARD = "learning_card";
     public static final String TABLE_SUB_TASK = "sub_task";
     public static final String TABLE_REMINDER = "reminder";
     public static final String TABLE_CHAT_MESSAGE = "chat_message";
+    public static final String TABLE_USER_PROFILE = "user_profile";
 
     public DBHelper(Context context) {
         super(context.getApplicationContext(), DATABASE_NAME, null, DATABASE_VERSION);
@@ -23,12 +24,35 @@ public class DBHelper extends SQLiteOpenHelper {
         createSubTaskTable(db);
         createReminderTable(db);
         createChatMessageTable(db);
+        createUserProfileTable(db);
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         if (oldVersion < 3) {
             createChatMessageTable(db);
+        }
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE " + TABLE_LEARNING_CARD + " ADD COLUMN latest_start_time INTEGER");
+            db.execSQL("UPDATE " + TABLE_LEARNING_CARD
+                    + " SET latest_start_time = deadline_time WHERE latest_start_time IS NULL");
+        }
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE " + TABLE_LEARNING_CARD + " ADD COLUMN source_type TEXT");
+            db.execSQL("ALTER TABLE " + TABLE_LEARNING_CARD + " ADD COLUMN evidence_text TEXT");
+            db.execSQL("ALTER TABLE " + TABLE_LEARNING_CARD + " ADD COLUMN ai_inference TEXT");
+        }
+        if (oldVersion < 6) {
+            db.execSQL("ALTER TABLE " + TABLE_LEARNING_CARD + " ADD COLUMN submit_entry TEXT");
+            db.execSQL("ALTER TABLE " + TABLE_LEARNING_CARD + " ADD COLUMN clarification_notes TEXT");
+        }
+        if (oldVersion < 7) {
+            db.execSQL("ALTER TABLE " + TABLE_LEARNING_CARD + " ADD COLUMN confidence_json TEXT");
+            db.execSQL("ALTER TABLE " + TABLE_LEARNING_CARD + " ADD COLUMN materials_json TEXT");
+            db.execSQL("ALTER TABLE " + TABLE_LEARNING_CARD + " ADD COLUMN urgency TEXT");
+        }
+        if (oldVersion < 8) {
+            createUserProfileTable(db);
         }
     }
 
@@ -37,8 +61,17 @@ public class DBHelper extends SQLiteOpenHelper {
                 + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
                 + "title TEXT NOT NULL,"
                 + "subject TEXT,"
+                + "latest_start_time INTEGER,"
                 + "deadline_time INTEGER,"
                 + "status TEXT NOT NULL,"
+                + "source_type TEXT,"
+                + "evidence_text TEXT,"
+                + "ai_inference TEXT,"
+                + "submit_entry TEXT,"
+                + "clarification_notes TEXT,"
+                + "confidence_json TEXT,"
+                + "materials_json TEXT,"
+                + "urgency TEXT,"
                 + "created_at INTEGER NOT NULL,"
                 + "updated_at INTEGER NOT NULL"
                 + ")");
@@ -72,6 +105,19 @@ public class DBHelper extends SQLiteOpenHelper {
                 + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
                 + "role TEXT NOT NULL,"
                 + "content TEXT NOT NULL,"
+                + "created_at INTEGER NOT NULL,"
+                + "updated_at INTEGER NOT NULL"
+                + ")");
+    }
+
+    private void createUserProfileTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_USER_PROFILE + " ("
+                + "id INTEGER PRIMARY KEY,"
+                + "name TEXT,"
+                + "major TEXT,"
+                + "grade TEXT,"
+                + "task_preference TEXT,"
+                + "notes TEXT,"
                 + "created_at INTEGER NOT NULL,"
                 + "updated_at INTEGER NOT NULL"
                 + ")");

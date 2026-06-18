@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="grade_options">
+        <item>大一</item>
+        <item>大二</item>
+        <item>大三</item>
+        <item>大四</item>
+        <item>研一</item>
+        <item>研二</item>
+        <item>研三</item>
+        <item>博士</item>
+    </string-array>
+
+    <string-array name="preference_options">
+        <item>@string/mine_profile_pref_general</item>
+        <item>@string/mine_profile_pref_competition</item>
+        <item>@string/mine_profile_pref_mixed</item>
+    </string-array>
+
+    <string-array name="preference_values">
+        <item>general</item>
+        <item>competition</item>
+        <item>mixed</item>
+    </string-array>
+</resources>

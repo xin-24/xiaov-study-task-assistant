@@ -36,6 +36,11 @@ def test_notice_recognition_extracts_task_fields(monkeypatch) -> None:
     assert "课程设计报告" in data["title"]
     assert data["deadline"] == int(expected_deadline.timestamp() * 1000)
     assert data["reminder_before_minutes"] == 120
+    assert data["source_type"] == "文字输入通知"
+    assert data["evidence_text"]
+    assert data["ai_inference"]
+    assert data["deadline_time_defaulted"] is False
+    assert data["submit_entry_missing"] is True
     assert data["suggested_subtasks"]
 
 
@@ -68,6 +73,41 @@ def test_notice_recognition_normalizes_relative_deadline(monkeypatch) -> None:
     data = response.json()
     expected_deadline = datetime(2026, 6, 17, 17, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
     assert data["deadline"] == int(expected_deadline.timestamp() * 1000)
+
+
+def test_notice_recognition_flags_missing_time_and_submit_entry(monkeypatch) -> None:
+    async def fake_request_model(self, raw_text: str) -> str:
+        return """
+        {
+          "title": "提交实验报告",
+          "subject": "实验课",
+          "deadline_text": "下周五",
+          "deadline": 1794808800000,
+          "reminder_before_minutes": 60,
+          "suggested_subtasks": ["完成实验报告", "检查格式", "提交作业"]
+        }
+        """
+
+    def fake_now(self) -> datetime:
+        return datetime(2026, 6, 16, 21, 55, tzinfo=ZoneInfo("Asia/Shanghai"))
+
+    monkeypatch.setattr(NoticeRecognitionService, "_request_model", fake_request_model)
+    monkeypatch.setattr(NoticeRecognitionService, "_now", fake_now)
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/v1/ai/notice/recognize",
+        json={"raw_text": "实验报告下周五交"},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    expected_deadline = datetime(2026, 6, 26, 23, 59, tzinfo=ZoneInfo("Asia/Shanghai"))
+    assert data["deadline"] == int(expected_deadline.timestamp() * 1000)
+    assert data["deadline_time_defaulted"] is True
+    assert data["submit_entry_missing"] is True
+    assert "未识别到具体提交时间" in data["clarification_questions"][0]
+    assert "未识别到提交入口" in data["clarification_questions"][1]
 
 
 def test_notice_image_recognition_extracts_task_fields(monkeypatch) -> None:
@@ -104,6 +144,10 @@ def test_notice_image_recognition_extracts_task_fields(monkeypatch) -> None:
     assert "课程设计报告" in data["title"]
     assert data["raw_text"].startswith("请在2026年6月20日")
     assert data["deadline"] == int(expected_deadline.timestamp() * 1000)
+    assert data["source_type"] == "图片通知（OCR截图）"
+    assert data["evidence_text"]
+    assert data["ai_inference"]
+    assert data["submit_entry_missing"] is True
 
 
 def test_notice_image_recognition_rejects_non_image() -> None:

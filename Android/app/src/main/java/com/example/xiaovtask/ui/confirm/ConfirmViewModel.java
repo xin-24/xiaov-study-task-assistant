@@ -13,6 +13,8 @@ import com.example.xiaovtask.model.SaveCardResult;
 import com.example.xiaovtask.model.SubTask;
 import com.example.xiaovtask.repository.TaskRepository;
 
+import org.json.JSONArray;
+
 public class ConfirmViewModel {
     private static final long MINUTE_IN_MILLIS = 60L * 1000L;
 
@@ -34,12 +36,23 @@ public class ConfirmViewModel {
 
     private LearningActionCard buildCard(RecognitionResult result) {
         long now = System.currentTimeMillis();
+        long latestStartTime = calculateLatestStartTime(result);
+        String materialsJson = buildMaterialsJson(result);
         LearningActionCard card = new LearningActionCard(
                 0L,
                 result.getTitle(),
                 result.getSubject(),
+                latestStartTime,
                 result.getDeadline(),
                 TaskStatus.TODO,
+                result.getSourceType(),
+                result.getEvidenceText(),
+                result.getAiInference(),
+                result.getSubmitEntry(),
+                buildClarificationNotes(result),
+                result.getConfidenceJson(),
+                materialsJson,
+                result.getUrgency() != null ? result.getUrgency() : "normal",
                 now,
                 now
         );
@@ -52,14 +65,104 @@ public class ConfirmViewModel {
                     i
             ));
         }
-        if (result.getReminderBeforeMinutes() > 0) {
+        buildReminderChain(card, result);
+        return card;
+    }
+
+    private long calculateLatestStartTime(RecognitionResult result) {
+        if (result.getReminderBeforeMinutes() <= 0) {
+            return result.getDeadline();
+        }
+        long latestStartTime = result.getDeadline() - result.getReminderBeforeMinutes() * MINUTE_IN_MILLIS;
+        return Math.max(System.currentTimeMillis(), latestStartTime);
+    }
+
+    private String buildClarificationNotes(RecognitionResult result) {
+        StringBuilder builder = new StringBuilder();
+        for (String question : result.getClarificationQuestions()) {
+            if (question == null || question.trim().isEmpty()) {
+                continue;
+            }
+            if (builder.length() > 0) {
+                builder.append("；");
+            }
+            builder.append(question.trim());
+        }
+        return builder.toString();
+    }
+
+    private String buildMaterialsJson(RecognitionResult result) {
+        if (result.getMaterials() == null || result.getMaterials().isEmpty()) {
+            return "";
+        }
+        return new JSONArray(result.getMaterials()).toString();
+    }
+
+    /**
+     * 构建多级提醒链：
+     * 1. 用户自定义提醒时间（如有）
+     * 2. DDL前1天
+     * 3. DDL前2小时
+     * 跳过已过去的提醒时间。
+     */
+    private void buildReminderChain(LearningActionCard card, RecognitionResult result) {
+        long now = System.currentTimeMillis();
+        long deadline = result.getDeadline();
+        String title = result.getTitle();
+
+        // 提醒配置：{分钟数, 类型, 是否总是添加}
+        long[][] reminderConfigs = {
+                {1440, 0, 1},  // DDL前1天，总是添加
+                {120, 0, 1},   // DDL前2小时，总是添加
+        };
+
+        // 添加用户自定义提醒
+        int userMinutes = result.getReminderBeforeMinutes();
+        if (userMinutes > 0 && userMinutes != 1440 && userMinutes != 120) {
+            long remindTime = deadline - userMinutes * MINUTE_IN_MILLIS;
+            if (remindTime > now) {
+                Reminder reminder = new Reminder();
+                reminder.setTitle(title);
+                reminder.setRemindType("BEFORE_" + userMinutes + "_MINUTES");
+                reminder.setRemindTime(remindTime);
+                reminder.setStatus(ReminderStatus.PENDING);
+                card.getReminders().add(reminder);
+            }
+        }
+
+        // 添加DDL前1天提醒
+        long before1440Time = deadline - 1440 * MINUTE_IN_MILLIS;
+        if (before1440Time > now) {
             Reminder reminder = new Reminder();
-            reminder.setTitle(result.getTitle());
-            reminder.setRemindType("BEFORE_" + result.getReminderBeforeMinutes() + "_MINUTES");
-            reminder.setRemindTime(result.getDeadline() - result.getReminderBeforeMinutes() * MINUTE_IN_MILLIS);
+            reminder.setTitle(title);
+            reminder.setRemindType("BEFORE_1440_MINUTES");
+            reminder.setRemindTime(before1440Time);
             reminder.setStatus(ReminderStatus.PENDING);
             card.getReminders().add(reminder);
         }
-        return card;
+
+        // 添加DDL前2小时提醒
+        long before120Time = deadline - 120 * MINUTE_IN_MILLIS;
+        if (before120Time > now) {
+            Reminder reminder = new Reminder();
+            reminder.setTitle(title);
+            reminder.setRemindType("BEFORE_120_MINUTES");
+            reminder.setRemindTime(before120Time);
+            reminder.setStatus(ReminderStatus.PENDING);
+            card.getReminders().add(reminder);
+        }
+
+        // 如果DDL已临近（24小时内）且没有生成任何提醒，添加DDL前30分钟提醒
+        if (card.getReminders().isEmpty() && deadline - now <= 24 * 60 * MINUTE_IN_MILLIS) {
+            long before30Time = deadline - 30 * MINUTE_IN_MILLIS;
+            if (before30Time > now) {
+                Reminder reminder = new Reminder();
+                reminder.setTitle(title);
+                reminder.setRemindType("BEFORE_30_MINUTES");
+                reminder.setRemindTime(before30Time);
+                reminder.setStatus(ReminderStatus.PENDING);
+                card.getReminders().add(reminder);
+            }
+        }
     }
 }

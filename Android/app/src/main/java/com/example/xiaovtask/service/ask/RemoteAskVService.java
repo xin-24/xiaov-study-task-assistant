@@ -8,6 +8,7 @@ import com.example.xiaovtask.common.AppResult;
 import com.example.xiaovtask.constant.ChatRole;
 import com.example.xiaovtask.constant.AppConstants;
 import com.example.xiaovtask.model.ChatMessage;
+import com.example.xiaovtask.model.TaskAction;
 import com.example.xiaovtask.util.AppExecutors;
 
 import org.json.JSONArray;
@@ -29,7 +30,9 @@ public class RemoteAskVService implements AskVService {
     private static final int READ_TIMEOUT_MS = 60_000;
     private static final String DEFAULT_MODEL = "Volc-DeepSeek-V3.2";
     private static final String SYSTEM_PROMPT =
-            "你是小V学习任务官，回答要围绕学习任务、截止时间、任务拆解和提醒建议。";
+            "你是小V学习任务官，回答要围绕学习任务、截止时间、任务拆解和提醒建议。"
+                    + "请使用适合手机聊天界面的简洁中文，不要输出Markdown标记，"
+                    + "不要使用**加粗**、#标题、代码块或表格；需要分点时使用短句和编号。";
 
     private final AppExecutors appExecutors;
     private final List<String> chatUrls;
@@ -42,6 +45,99 @@ public class RemoteAskVService implements AskVService {
     @Override
     public void ask(List<ChatMessage> messages, AppCallback<String> callback) {
         appExecutors.networkIO(() -> requestAnswer(messages, callback));
+    }
+
+    @Override
+    public void parseAction(String userMessage, AppCallback<TaskAction> callback) {
+        appExecutors.networkIO(() -> requestParseAction(userMessage, callback));
+    }
+
+    private void requestParseAction(String userMessage, AppCallback<TaskAction> callback) {
+        List<String> actionUrls = buildActionUrls();
+        Exception lastException = null;
+        for (String actionUrl : actionUrls) {
+            try {
+                Log.d(TAG, "Requesting task action parse: " + actionUrl);
+                if (requestParseActionFromUrl(actionUrl, userMessage, callback)) {
+                    return;
+                }
+            } catch (Exception exception) {
+                Log.e(TAG, "Task action parse failed: " + actionUrl, exception);
+                lastException = exception;
+            }
+        }
+        Exception failure = lastException;
+        appExecutors.mainThread(() -> callback.onResult(AppResult.error(
+                "无法连接任务操作后端", failure
+        )));
+    }
+
+    private boolean requestParseActionFromUrl(
+            String actionUrl,
+            String userMessage,
+            AppCallback<TaskAction> callback
+    ) throws Exception {
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL(actionUrl);
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            connection.setReadTimeout(30_000);
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            connection.setRequestProperty("Accept", "application/json");
+
+            String body = new JSONObject().put("message", userMessage).toString();
+            writeBody(connection, body);
+            int responseCode = connection.getResponseCode();
+            String responseBody = readBody(responseCode >= 200 && responseCode < 300
+                    ? connection.getInputStream()
+                    : connection.getErrorStream());
+            if (responseCode >= 200 && responseCode < 300) {
+                TaskAction action = parseTaskActionResponse(responseBody);
+                appExecutors.mainThread(() -> callback.onResult(AppResult.success(action)));
+                return true;
+            }
+            String message = parseErrorMessage(responseBody, responseCode);
+            appExecutors.mainThread(() -> callback.onResult(AppResult.error(message, null)));
+            return true;
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
+    }
+
+    private TaskAction parseTaskActionResponse(String responseBody) throws Exception {
+        JSONObject json = new JSONObject(responseBody);
+        TaskAction action = new TaskAction();
+        action.setHasAction(json.optBoolean("has_action", false));
+        action.setAction(json.optString("action", "none"));
+        action.setTargetTask(json.optString("target_task", ""));
+        action.setField(json.optString("field", ""));
+        action.setValue(json.optString("value", ""));
+        action.setConfidence(json.optDouble("confidence", 0.0));
+        action.setReply(json.optString("reply", ""));
+        return action;
+    }
+
+    private List<String> buildActionUrls() {
+        List<String> urls = new ArrayList<>();
+        addActionUrl(urls, BuildConfig.BACKEND_REVERSE_BASE_URL);
+        addActionUrl(urls, BuildConfig.BACKEND_BASE_URL);
+        addActionUrl(urls, BuildConfig.BACKEND_LAN_BASE_URL);
+        return urls;
+    }
+
+    private void addActionUrl(List<String> urls, String baseUrl) {
+        if (baseUrl == null || baseUrl.trim().isEmpty()) {
+            return;
+        }
+        String url = baseUrl.trim() + AppConstants.API_PREFIX + AppConstants.TASK_ACTION_PARSE_PATH;
+        if (!urls.contains(url)) {
+            urls.add(url);
+        }
     }
 
     private void requestAnswer(List<ChatMessage> messages, AppCallback<String> callback) {
@@ -142,7 +238,9 @@ public class RemoteAskVService implements AskVService {
     }
 
     private boolean isSupportedRole(String role) {
-        return ChatRole.USER.equals(role) || ChatRole.ASSISTANT.equals(role);
+        return ChatRole.SYSTEM.equals(role)
+                || ChatRole.USER.equals(role)
+                || ChatRole.ASSISTANT.equals(role);
     }
 
     private void writeBody(HttpURLConnection connection, String body) throws Exception {

@@ -52,17 +52,18 @@ class NoticeRecognitionService:
         "7": 6,
     }
 
-    async def recognize(self, raw_text: str) -> NoticeRecognitionResponse:
+    async def recognize(self, raw_text: str, source_type: str = "文字输入通知") -> NoticeRecognitionResponse:
         content = await self._request_model(raw_text)
         payload = self._parse_json_object(content)
         payload["raw_text"] = raw_text
+        payload["source_type"] = source_type
         return self._build_response(payload)
 
     async def recognize_image(self, image_bytes: bytes, _content_type: str) -> NoticeRecognitionResponse:
         raw_text = (await self._request_ocr_text(image_bytes)).strip()
         if not raw_text:
             raise NoticeRecognitionError("OCR没有从图片中识别出通知文本")
-        return await self.recognize(raw_text)
+        return await self.recognize(raw_text, source_type="图片通知（OCR截图）")
 
     async def _request_model(self, raw_text: str) -> str:
         service = VivoLlmService()
@@ -95,8 +96,18 @@ class NoticeRecognitionService:
             "\"deadline_text\":\"从通知中提取的截止时间原文或规范表达，例如明天下午5点、2026年6月20日18:00\","
             "\"deadline\":截止时间的Unix毫秒时间戳，必须按Asia/Shanghai解析相对时间,"
             "\"reminder_before_minutes\":提前提醒分钟数，未说明但提到提醒填60，完全未说明填30,"
-            "\"suggested_subtasks\":[\"2到4个可执行子任务\"]"
+            "\"evidence_text\":\"支持任务标题和DDL判断的通知原文短句，尽量不超过50字\","
+            "\"ai_inference\":\"简短说明AI如何从证据推断任务字段，例如DDL = 2026-06-20 18:00\","
+            "\"submit_entry\":\"提交入口，例如学习通、雨课堂、邮箱、纸质提交，无法判断填空字符串\","
+            "\"deadline_time_defaulted\":如果通知只给出日期/星期但没有具体几点则为true，否则为false,"
+            "\"submit_entry_missing\":如果没有识别到提交入口则为true，否则为false,"
+            "\"clarification_questions\":[\"需要用户确认或补充的问题，最多2条\"],"
+            "\"suggested_subtasks\":[\"2到4个可执行子任务\"],"
+            "\"confidence\":{\"title\":0.0到1.0,\"subject\":0.0到1.0,\"deadline\":0.0到1.0,\"submit_entry\":0.0到1.0},"
+            "\"materials\":[\"从通知推断需要准备的材料，如报告、截图、代码、数据集，没有则留空数组\"],"
+            "\"materials_missing\":如果通知提到了需要提交的东西但无法确定完整清单则为true，否则为false"
             "}。"
+            "confidence规则：通知原文明确写出该字段值时置信度≥0.8，需要推断时0.5到0.7，完全无法判断时<0.5。"
             "如果通知里有明天、后天、本周、下周、今晚等相对时间，必须结合当前时间换算成deadline。"
             "如果缺少明确截止日期，按最合理的学习任务截止时间推断，仍必须返回deadline。"
         )
@@ -122,10 +133,127 @@ class NoticeRecognitionService:
         normalized_deadline = self._normalize_deadline(raw_text, payload)
         if normalized_deadline is not None:
             payload["deadline"] = normalized_deadline
+        payload["evidence_text"] = self._normalize_evidence(payload.get("evidence_text"), raw_text)
+        payload["ai_inference"] = self._normalize_ai_inference(
+            payload.get("ai_inference"),
+            payload.get("deadline"),
+        )
+        submit_entry = self._normalize_submit_entry(payload.get("submit_entry"), raw_text)
+        deadline_time_defaulted = self._deadline_time_defaulted(raw_text, payload)
+        submit_entry_missing = not bool(submit_entry)
+        payload["submit_entry"] = submit_entry
+        payload["deadline_time_defaulted"] = deadline_time_defaulted
+        payload["submit_entry_missing"] = submit_entry_missing
+        payload["clarification_questions"] = self._build_clarification_questions(
+            payload.get("clarification_questions"),
+            deadline_time_defaulted,
+            submit_entry_missing,
+        )
+        # 置信度：规范化为 0~1 的浮点数
+        payload["confidence"] = self._normalize_confidence(payload.get("confidence"))
+        # 材料清单
+        payload["materials"] = self._normalize_materials(payload.get("materials"))
+        # 紧急程度：根据截止时间自动判断
+        payload["urgency"] = self._compute_urgency(payload.get("deadline"))
+        # 材料缺失追问
+        if payload.get("materials_missing") and len(payload["clarification_questions"]) < 2:
+            self._append_question(payload["clarification_questions"], "通知提到了需要提交的内容，是否需要补充完整材料清单？")
         try:
             return NoticeRecognitionResponse.model_validate(payload)
         except ValidationError as exc:
             raise NoticeRecognitionError(f"大模型返回的任务字段不完整：{exc}") from exc
+
+    def _normalize_evidence(self, evidence_text: object, raw_text: str) -> str:
+        evidence = str(evidence_text or "").strip()
+        if evidence:
+            return evidence[:80]
+        compact_raw_text = re.sub(r"\s+", " ", raw_text).strip()
+        return compact_raw_text[:80]
+
+    def _normalize_ai_inference(self, ai_inference: object, deadline: object) -> str:
+        inference = str(ai_inference or "").strip()
+        if inference:
+            return inference[:80]
+        deadline_time = self._coerce_model_deadline(deadline)
+        if deadline_time is None:
+            return ""
+        deadline_text = datetime.fromtimestamp(deadline_time / 1000, self.timezone).strftime("%Y-%m-%d %H:%M")
+        return f"DDL = {deadline_text}"
+
+    def _normalize_submit_entry(self, submit_entry: object, raw_text: str) -> str:
+        entry = str(submit_entry or "").strip()
+        if entry:
+            return entry[:40]
+        detected_entry = self._detect_submit_entry(raw_text)
+        return detected_entry[:40] if detected_entry else ""
+
+    def _detect_submit_entry(self, raw_text: str) -> str:
+        candidates = [
+            "学习通",
+            "雨课堂",
+            "智慧树",
+            "Canvas",
+            "Moodle",
+            "邮箱",
+            "邮件",
+            "QQ群",
+            "微信群",
+            "教务系统",
+            "课程平台",
+            "线下",
+            "纸质",
+        ]
+        for candidate in candidates:
+            if candidate in raw_text:
+                return candidate
+        email_match = re.search(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", raw_text)
+        if email_match:
+            return email_match.group(0)
+        return ""
+
+    def _deadline_time_defaulted(self, raw_text: str, payload: dict) -> bool:
+        now = self._now()
+        raw_has_date = self._extract_date(raw_text, now) is not None
+        raw_has_time = self._extract_time(raw_text) is not None
+        if raw_has_date:
+            return not raw_has_time
+
+        deadline_text = str(payload.get("deadline_text") or "").strip()
+        if not deadline_text:
+            return False
+        deadline_has_date = self._extract_date(deadline_text, now) is not None
+        deadline_has_time = self._extract_time(deadline_text) is not None
+        return deadline_has_date and not deadline_has_time
+
+    def _build_clarification_questions(
+            self,
+            model_questions: object,
+            deadline_time_defaulted: bool,
+            submit_entry_missing: bool,
+    ) -> list[str]:
+        questions: list[str] = []
+        if isinstance(model_questions, list):
+            for question in model_questions:
+                normalized_question = str(question or "").strip()
+                if normalized_question and normalized_question not in questions:
+                    questions.append(normalized_question[:80])
+                if len(questions) >= 2:
+                    break
+        if deadline_time_defaulted:
+            self._append_question(
+                questions,
+                "未识别到具体提交时间，是否默认当天 23:59？",
+            )
+        if submit_entry_missing:
+            self._append_question(
+                questions,
+                "未识别到提交入口，是否稍后补充？",
+            )
+        return questions[:2]
+
+    def _append_question(self, questions: list[str], question: str) -> None:
+        if question not in questions:
+            questions.append(question)
 
     def _normalize_deadline(self, raw_text: str, payload: dict) -> int | None:
         now = self._now()
@@ -298,3 +426,44 @@ class NoticeRecognitionService:
         if deadline < 10_000_000_000:
             return deadline * 1000
         return deadline
+
+    def _normalize_confidence(self, confidence: object) -> dict:
+        """将置信度规范化为 {field: 0.0~1.0} 的字典。"""
+        default = {"title": 0.7, "subject": 0.7, "deadline": 0.7, "submit_entry": 0.5}
+        if not isinstance(confidence, dict):
+            return default
+        result = {}
+        for field in ["title", "subject", "deadline", "submit_entry"]:
+            raw = confidence.get(field, default[field])
+            try:
+                val = float(raw)
+                result[field] = max(0.0, min(1.0, val))
+            except (TypeError, ValueError):
+                result[field] = default[field]
+        return result
+
+    def _normalize_materials(self, materials: object) -> list[str]:
+        """规范化材料清单。"""
+        if not isinstance(materials, list):
+            return []
+        result = []
+        for item in materials:
+            s = str(item or "").strip()
+            if s and s not in result:
+                result.append(s[:30])
+            if len(result) >= 6:
+                break
+        return result
+
+    def _compute_urgency(self, deadline: object) -> str:
+        """根据截止时间计算紧急程度：normal / urgent / overdue。"""
+        deadline_ms = self._coerce_model_deadline(deadline)
+        if deadline_ms is None:
+            return "normal"
+        now_ms = int(self._now().timestamp() * 1000)
+        hours_left = (deadline_ms - now_ms) / (1000 * 60 * 60)
+        if hours_left < 0:
+            return "overdue"
+        if hours_left <= 48:
+            return "urgent"
+        return "normal"

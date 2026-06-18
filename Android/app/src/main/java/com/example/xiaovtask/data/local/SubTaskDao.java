@@ -5,6 +5,9 @@ import android.database.sqlite.SQLiteDatabase;
 
 import com.example.xiaovtask.model.SubTask;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public class SubTaskDao {
     public long insertSubTask(SQLiteDatabase db, SubTask subTask) {
         ContentValues values = new ContentValues();
@@ -17,5 +20,35 @@ public class SubTaskDao {
 
     public void deleteSubTasksByCardId(SQLiteDatabase db, long cardId) {
         db.delete(DBHelper.TABLE_SUB_TASK, "card_id=?", new String[]{String.valueOf(cardId)});
+    }
+
+    public int updateSubtaskStatus(SQLiteDatabase db, long subtaskId, String status) {
+        ContentValues values = new ContentValues();
+        values.put("status", status);
+        return db.update(DBHelper.TABLE_SUB_TASK, values, "id=?", new String[]{String.valueOf(subtaskId)});
+    }
+
+    public List<SubTask> getSubtasksByCardId(SQLiteDatabase db, long cardId) {
+        List<SubTask> subtasks = new ArrayList<>();
+        try (android.database.Cursor cursor = db.query(
+                DBHelper.TABLE_SUB_TASK,
+                null,
+                "card_id=?",
+                new String[]{String.valueOf(cardId)},
+                null,
+                null,
+                "sort_order ASC"
+        )) {
+            while (cursor.moveToNext()) {
+                subtasks.add(new SubTask(
+                        cursor.getLong(cursor.getColumnIndexOrThrow("id")),
+                        cursor.getLong(cursor.getColumnIndexOrThrow("card_id")),
+                        cursor.getString(cursor.getColumnIndexOrThrow("title")),
+                        cursor.getString(cursor.getColumnIndexOrThrow("status")),
+                        cursor.getInt(cursor.getColumnIndexOrThrow("sort_order"))
+                ));
+            }
+        }
+        return subtasks;
     }
 }

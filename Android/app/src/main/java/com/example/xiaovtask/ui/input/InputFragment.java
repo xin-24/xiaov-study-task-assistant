@@ -24,12 +24,14 @@ import com.example.xiaovtask.ui.main.MainActivity;
 @SuppressWarnings("deprecation")
 public class InputFragment extends Fragment {
     private static final int REQUEST_PICK_NOTICE_IMAGE = 1001;
+    private static final int REQUEST_PICK_AUDIO = 1002;
 
     private EditText noticeEditText;
     private TextView messageText;
     private ProgressBar progressBar;
     private Button analyzeButton;
     private Button uploadImageButton;
+    private Button voiceInputButton;
     private InputViewModel viewModel;
     private Observer<AppResult<RecognitionResult>> recognitionObserver;
 
@@ -41,21 +43,26 @@ public class InputFragment extends Fragment {
         noticeEditText.setText(R.string.input_sample_notice);
         analyzeButton.setOnClickListener(button -> analyzeNotice());
         uploadImageButton.setOnClickListener(button -> openImagePicker());
+        voiceInputButton.setOnClickListener(button -> openAudioPicker());
         return view;
     }
 
     @Override
     public void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQUEST_PICK_NOTICE_IMAGE || resultCode != Activity.RESULT_OK || data == null) {
+        if (resultCode != Activity.RESULT_OK || data == null) {
             return;
         }
-        Uri imageUri = data.getData();
-        if (imageUri == null) {
+        Uri uri = data.getData();
+        if (uri == null) {
             return;
         }
-        persistImageReadPermission(data, imageUri);
-        viewModel.analyzeNoticeImage(imageUri);
+        persistImageReadPermission(data, uri);
+        if (requestCode == REQUEST_PICK_NOTICE_IMAGE) {
+            viewModel.analyzeNoticeImage(uri);
+        } else if (requestCode == REQUEST_PICK_AUDIO) {
+            viewModel.analyzeNoticeAudio(uri);
+        }
     }
 
     @Override
@@ -72,6 +79,7 @@ public class InputFragment extends Fragment {
         progressBar = view.findViewById(R.id.inputProgressBar);
         analyzeButton = view.findViewById(R.id.analyzeNoticeButton);
         uploadImageButton = view.findViewById(R.id.uploadNoticeImageButton);
+        voiceInputButton = view.findViewById(R.id.voiceInputButton);
     }
 
     private void setupViewModel() {
@@ -90,6 +98,14 @@ public class InputFragment extends Fragment {
         intent.setType("image/*");
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivityForResult(Intent.createChooser(intent, getString(R.string.upload_notice_image)), REQUEST_PICK_NOTICE_IMAGE);
+    }
+
+    private void openAudioPicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("audio/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(Intent.createChooser(intent, "选择语音文件"), REQUEST_PICK_AUDIO);
     }
 
     private void persistImageReadPermission(Intent data, Uri imageUri) {
@@ -112,12 +128,14 @@ public class InputFragment extends Fragment {
             progressBar.setVisibility(View.VISIBLE);
             analyzeButton.setEnabled(false);
             uploadImageButton.setEnabled(false);
+            voiceInputButton.setEnabled(false);
             messageText.setVisibility(View.GONE);
             return;
         }
         progressBar.setVisibility(View.GONE);
         analyzeButton.setEnabled(true);
         uploadImageButton.setEnabled(true);
+        voiceInputButton.setEnabled(true);
         if (result.getStatus() == AppResult.Status.SUCCESS) {
             ((MainActivity) getActivity()).openConfirmPage(result.getData());
             return;

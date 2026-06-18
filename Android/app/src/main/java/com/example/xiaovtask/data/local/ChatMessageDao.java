@@ -32,6 +32,10 @@ public class ChatMessageDao {
         );
     }
 
+    public int deleteAllMessages(SQLiteDatabase db) {
+        return db.delete(DBHelper.TABLE_CHAT_MESSAGE, null, null);
+    }
+
     public List<ChatMessage> queryAllMessages(SQLiteDatabase db) {
         return queryMessages(db, null);
     }

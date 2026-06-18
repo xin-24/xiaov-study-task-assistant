@@ -12,7 +12,11 @@ public interface TaskRepository {
 
     void saveLearningCard(LearningActionCard card, AppCallback<SaveCardResult> callback);
 
+    void startLearningCard(long cardId, AppCallback<DeleteCardResult> callback);
+
     void deleteLearningCard(long cardId, AppCallback<DeleteCardResult> callback);
 
     void cancelLearningCard(long cardId, AppCallback<DeleteCardResult> callback);
+
+    void toggleSubtask(long subtaskId, String newStatus, AppCallback<Boolean> callback);
 }

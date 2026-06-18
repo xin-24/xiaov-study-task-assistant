@@ -4,21 +4,41 @@ import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
 import com.example.xiaovtask.common.AppResult;
+import com.example.xiaovtask.constant.TaskStatus;
 import com.example.xiaovtask.model.ChatMessage;
+import com.example.xiaovtask.model.DeleteCardResult;
+import com.example.xiaovtask.model.LearningActionCard;
+import com.example.xiaovtask.model.TaskAction;
 import com.example.xiaovtask.repository.ChatRepository;
+import com.example.xiaovtask.repository.TaskRepository;
+import com.example.xiaovtask.service.ask.AskVService;
 
 import java.util.List;
 
 public class AskVViewModel {
     private final ChatRepository chatRepository;
+    private final TaskRepository taskRepository;
+    private final AskVService askVService;
     private final MutableLiveData<AppResult<List<ChatMessage>>> messageResult = new MutableLiveData<>();
+    private final MutableLiveData<TaskAction> actionResult = new MutableLiveData<>();
+    private final MutableLiveData<String> taskOperationResult = new MutableLiveData<>();
 
-    public AskVViewModel(ChatRepository chatRepository) {
+    public AskVViewModel(ChatRepository chatRepository, TaskRepository taskRepository, AskVService askVService) {
         this.chatRepository = chatRepository;
+        this.taskRepository = taskRepository;
+        this.askVService = askVService;
     }
 
     public LiveData<AppResult<List<ChatMessage>>> getMessageResult() {
         return messageResult;
+    }
+
+    public LiveData<TaskAction> getActionResult() {
+        return actionResult;
+    }
+
+    public LiveData<String> getTaskOperationResult() {
+        return taskOperationResult;
     }
 
     public void loadMessages() {
@@ -31,5 +51,104 @@ public class AskVViewModel {
             return;
         }
         chatRepository.ask(question, messageResult::setValue);
+        // 同时解析任务操作意图
+        askVService.parseAction(question, result -> {
+            if (result.getStatus() == AppResult.Status.SUCCESS && result.getData() != null) {
+                TaskAction action = result.getData();
+                if (action.isHasAction() && action.getConfidence() >= 0.7) {
+                    actionResult.postValue(action);
+                }
+            }
+        });
+    }
+
+    public void clearMessages() {
+        chatRepository.clearMessages(messageResult::setValue);
+    }
+
+    /**
+     * 执行任务操作：根据 action 类型和 targetTask 匹配本地任务并执行。
+     */
+    public void executeTaskAction(TaskAction action) {
+        taskRepository.getAllTasks(result -> {
+            if (result.getStatus() != AppResult.Status.SUCCESS || result.getData() == null) {
+                taskOperationResult.postValue("无法读取任务列表");
+                return;
+            }
+            LearningActionCard matchedTask = findMatchingTask(result.getData(), action.getTargetTask());
+            if (matchedTask == null) {
+                taskOperationResult.postValue("未找到包含「" + action.getTargetTask() + "」的任务");
+                return;
+            }
+            executeAction(matchedTask, action);
+        });
+    }
+
+    private void executeAction(LearningActionCard task, TaskAction action) {
+        switch (action.getAction()) {
+            case "complete":
+                taskRepository.startLearningCard(task.getId(), r -> {
+                    if (r.getStatus() == AppResult.Status.SUCCESS) {
+                        taskOperationResult.postValue("已将「" + task.getTitle() + "」标记为完成");
+                        loadMessages();
+                    } else {
+                        taskOperationResult.postValue("操作失败：" + r.getMessage());
+                    }
+                });
+                break;
+            case "start":
+                taskRepository.startLearningCard(task.getId(), r -> {
+                    if (r.getStatus() == AppResult.Status.SUCCESS) {
+                        taskOperationResult.postValue("已开始「" + task.getTitle() + "」");
+                        loadMessages();
+                    } else {
+                        taskOperationResult.postValue("操作失败：" + r.getMessage());
+                    }
+                });
+                break;
+            case "cancel":
+                taskRepository.cancelLearningCard(task.getId(), r -> {
+                    if (r.getStatus() == AppResult.Status.SUCCESS) {
+                        taskOperationResult.postValue("已取消「" + task.getTitle() + "」");
+                        loadMessages();
+                    } else {
+                        taskOperationResult.postValue("操作失败：" + r.getMessage());
+                    }
+                });
+                break;
+            case "delete":
+                taskRepository.deleteLearningCard(task.getId(), r -> {
+                    if (r.getStatus() == AppResult.Status.SUCCESS) {
+                        taskOperationResult.postValue("已删除「" + task.getTitle() + "」");
+                        loadMessages();
+                    } else {
+                        taskOperationResult.postValue("操作失败：" + r.getMessage());
+                    }
+                });
+                break;
+            default:
+                taskOperationResult.postValue("暂不支持该操作");
+                break;
+        }
+    }
+
+    private LearningActionCard findMatchingTask(List<LearningActionCard> tasks, String keyword) {
+        if (keyword == null || keyword.trim().isEmpty()) {
+            return null;
+        }
+        String lowerKeyword = keyword.toLowerCase().trim();
+        // 精确匹配标题
+        for (LearningActionCard task : tasks) {
+            if (task.getTitle().toLowerCase().contains(lowerKeyword)) {
+                return task;
+            }
+        }
+        // 模糊匹配课程
+        for (LearningActionCard task : tasks) {
+            if (task.getCourse() != null && task.getCourse().toLowerCase().contains(lowerKeyword)) {
+                return task;
+            }
+        }
+        return null;
     }
 }

@@ -25,8 +25,9 @@ public class ReminderReceiver extends BroadcastReceiver {
             Reminder reminder = result.getData();
             NotificationUtil.showTaskReminder(
                     context.getApplicationContext(),
+                    reminderId,
                     reminder.getTitle(),
-                    "学习任务提醒"
+                    reminder.getRemindType()
             );
         });
     }

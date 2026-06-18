@@ -4,6 +4,7 @@ import com.example.xiaovtask.common.AppCallback;
 import com.example.xiaovtask.common.AppResult;
 import com.example.xiaovtask.constant.ChatRole;
 import com.example.xiaovtask.model.ChatMessage;
+import com.example.xiaovtask.model.TaskAction;
 import com.example.xiaovtask.util.AppExecutors;
 
 import java.util.List;
@@ -22,6 +23,16 @@ public class LocalAskVService implements AskVService {
             String answer = buildAnswer(question);
             appExecutors.mainThread(() -> callback.onResult(AppResult.success(answer)));
         });
+    }
+
+    @Override
+    public void parseAction(String userMessage, AppCallback<TaskAction> callback) {
+        // Mock实现：始终返回无操作意图
+        TaskAction action = new TaskAction();
+        action.setHasAction(false);
+        action.setAction("none");
+        action.setConfidence(0.0);
+        appExecutors.mainThread(() -> callback.onResult(AppResult.success(action)));
     }
 
     private String findLastUserQuestion(List<ChatMessage> messages) {

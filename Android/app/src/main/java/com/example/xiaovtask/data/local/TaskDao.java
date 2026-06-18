@@ -4,6 +4,7 @@ import android.content.ContentValues;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 
+import com.example.xiaovtask.constant.TaskStatus;
 import com.example.xiaovtask.model.LearningActionCard;
 
 import java.util.ArrayList;
@@ -14,8 +15,17 @@ public class TaskDao {
         ContentValues values = new ContentValues();
         values.put("title", card.getTitle());
         values.put("subject", card.getCourse());
+        values.put("latest_start_time", card.getLatestStartTime());
         values.put("deadline_time", card.getDeadline());
         values.put("status", card.getStatus());
+        values.put("source_type", card.getSourceType());
+        values.put("evidence_text", card.getEvidenceText());
+        values.put("ai_inference", card.getAiInference());
+        values.put("submit_entry", card.getSubmitEntry());
+        values.put("clarification_notes", card.getClarificationNotes());
+        values.put("confidence_json", card.getConfidenceJson());
+        values.put("materials_json", card.getMaterialsJson());
+        values.put("urgency", card.getUrgency());
         values.put("created_at", card.getCreatedAt());
         values.put("updated_at", card.getUpdatedAt());
         return db.insertOrThrow(DBHelper.TABLE_LEARNING_CARD, null, values);
@@ -30,13 +40,30 @@ public class TaskDao {
                 null,
                 null,
                 null,
-                "deadline_time ASC"
+                "latest_start_time ASC, deadline_time ASC"
         )) {
             while (cursor.moveToNext()) {
                 cards.add(readCard(cursor));
             }
         }
         return cards;
+    }
+
+    public LearningActionCard getCardById(SQLiteDatabase db, long cardId) {
+        try (Cursor cursor = db.query(
+                DBHelper.TABLE_LEARNING_CARD,
+                null,
+                "id=?",
+                new String[]{String.valueOf(cardId)},
+                null,
+                null,
+                null
+        )) {
+            if (cursor.moveToFirst()) {
+                return readCard(cursor);
+            }
+            return null;
+        }
     }
 
     public int deleteCardById(SQLiteDatabase db, long cardId) {
@@ -50,15 +77,57 @@ public class TaskDao {
         return db.update(DBHelper.TABLE_LEARNING_CARD, values, "id=?", new String[]{String.valueOf(cardId)});
     }
 
+    public int updateExpiredActiveTasksToEnded(SQLiteDatabase db, long now, long updatedAt) {
+        ContentValues values = new ContentValues();
+        values.put("status", TaskStatus.ENDED);
+        values.put("updated_at", updatedAt);
+        return db.update(
+                DBHelper.TABLE_LEARNING_CARD,
+                values,
+                "deadline_time<=? AND status IN (?,?)",
+                new String[]{
+                        String.valueOf(now),
+                        TaskStatus.TODO,
+                        TaskStatus.DOING
+                }
+        );
+    }
+
     private LearningActionCard readCard(Cursor cursor) {
+        long deadline = cursor.getLong(cursor.getColumnIndexOrThrow("deadline_time"));
         return new LearningActionCard(
                 cursor.getLong(cursor.getColumnIndexOrThrow("id")),
                 cursor.getString(cursor.getColumnIndexOrThrow("title")),
                 cursor.getString(cursor.getColumnIndexOrThrow("subject")),
-                cursor.getLong(cursor.getColumnIndexOrThrow("deadline_time")),
+                readLatestStartTime(cursor, deadline),
+                deadline,
                 cursor.getString(cursor.getColumnIndexOrThrow("status")),
+                readOptionalString(cursor, "source_type"),
+                readOptionalString(cursor, "evidence_text"),
+                readOptionalString(cursor, "ai_inference"),
+                readOptionalString(cursor, "submit_entry"),
+                readOptionalString(cursor, "clarification_notes"),
+                readOptionalString(cursor, "confidence_json"),
+                readOptionalString(cursor, "materials_json"),
+                readOptionalString(cursor, "urgency"),
                 cursor.getLong(cursor.getColumnIndexOrThrow("created_at")),
                 cursor.getLong(cursor.getColumnIndexOrThrow("updated_at"))
         );
+    }
+
+    private long readLatestStartTime(Cursor cursor, long fallbackDeadline) {
+        int columnIndex = cursor.getColumnIndex("latest_start_time");
+        if (columnIndex == -1 || cursor.isNull(columnIndex)) {
+            return fallbackDeadline;
+        }
+        return cursor.getLong(columnIndex);
+    }
+
+    private String readOptionalString(Cursor cursor, String columnName) {
+        int columnIndex = cursor.getColumnIndex(columnName);
+        if (columnIndex == -1 || cursor.isNull(columnIndex)) {
+            return "";
+        }
+        return cursor.getString(columnIndex);
     }
 }

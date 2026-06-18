@@ -3,6 +3,8 @@ package com.example.xiaovtask.ui.main;
 import android.app.Activity;
 import android.app.Fragment;
 import android.app.FragmentTransaction;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.TextView;
@@ -76,6 +78,9 @@ public class MainActivity extends Activity {
 
     private void updateNavItem(TextView item, boolean selected) {
         item.setSelected(selected);
-        item.setTextColor(getResources().getColor(selected ? R.color.primary : R.color.text_secondary));
+        int color = getColor(selected ? R.color.primary : R.color.text_secondary);
+        item.setTextColor(color);
+        item.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+        item.setCompoundDrawableTintList(ColorStateList.valueOf(color));
     }
 }

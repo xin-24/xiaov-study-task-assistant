@@ -1,6 +1,7 @@
 package com.example.xiaovtask.ui.task;
 
 import android.app.Fragment;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -16,9 +17,11 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.xiaovtask.R;
 import com.example.xiaovtask.common.AppResult;
+import com.example.xiaovtask.constant.TaskStatus;
 import com.example.xiaovtask.di.ServiceLocator;
 import com.example.xiaovtask.model.DeleteCardResult;
 import com.example.xiaovtask.model.LearningActionCard;
+import com.example.xiaovtask.model.SubTask;
 import com.example.xiaovtask.ui.main.MainActivity;
 
 import java.util.List;
@@ -28,6 +31,10 @@ public class TaskFragment extends Fragment {
     private RecyclerView taskRecyclerView;
     private ProgressBar loadingProgress;
     private TextView messageText;
+    private TextView allTab;
+    private TextView todoTab;
+    private TextView doingTab;
+    private TextView doneTab;
     private Button createFromNoticeButton;
     private TaskAdapter taskAdapter;
     private TaskViewModel taskViewModel;
@@ -40,6 +47,7 @@ public class TaskFragment extends Fragment {
         bindViews(view);
         setupRecyclerView();
         setupViewModel();
+        setupStatusTabs();
         taskViewModel.loadTasks();
         return view;
     }
@@ -59,12 +67,21 @@ public class TaskFragment extends Fragment {
         taskRecyclerView = view.findViewById(R.id.taskRecyclerView);
         loadingProgress = view.findViewById(R.id.taskLoadingProgress);
         messageText = view.findViewById(R.id.taskMessageText);
+        allTab = view.findViewById(R.id.taskTabAll);
+        todoTab = view.findViewById(R.id.taskTabTodo);
+        doingTab = view.findViewById(R.id.taskTabDoing);
+        doneTab = view.findViewById(R.id.taskTabDone);
         createFromNoticeButton = view.findViewById(R.id.createFromNoticeButton);
     }
 
     private void setupRecyclerView() {
         taskAdapter = new TaskAdapter();
         taskAdapter.setOnTaskActionListener(new TaskAdapter.OnTaskActionListener() {
+            @Override
+            public void onStartTask(LearningActionCard task) {
+                taskViewModel.startTask(task.getId());
+            }
+
             @Override
             public void onDeleteTask(LearningActionCard task) {
                 taskViewModel.deleteTask(task.getId());
@@ -73,6 +90,12 @@ public class TaskFragment extends Fragment {
             @Override
             public void onCancelTask(LearningActionCard task) {
                 taskViewModel.cancelTask(task.getId());
+            }
+
+            @Override
+            public void onToggleSubtask(LearningActionCard task, SubTask subTask) {
+                boolean newChecked = !TaskStatus.DONE.equals(subTask.getStatus());
+                taskViewModel.toggleSubtask(subTask.getId(), newChecked);
             }
         });
         taskRecyclerView.setLayoutManager(new LinearLayoutManager(getActivity()));
@@ -90,6 +113,37 @@ public class TaskFragment extends Fragment {
         actionObserver = this::renderActionResult;
         taskViewModel.getTaskResult().observeForever(taskObserver);
         taskViewModel.getActionResult().observeForever(actionObserver);
+    }
+
+    private void setupStatusTabs() {
+        allTab.setOnClickListener(view -> selectStatusFilter(null));
+        todoTab.setOnClickListener(view -> selectStatusFilter(TaskStatus.TODO));
+        doingTab.setOnClickListener(view -> selectStatusFilter(TaskStatus.DOING));
+        doneTab.setOnClickListener(view -> selectStatusFilter(TaskStatus.DONE));
+        updateStatusTabs(null);
+    }
+
+    private void selectStatusFilter(String statusFilter) {
+        updateStatusTabs(statusFilter);
+        taskViewModel.setStatusFilter(statusFilter);
+    }
+
+    private void updateStatusTabs(String selectedStatus) {
+        updateTab(allTab, selectedStatus == null);
+        updateTab(todoTab, TaskStatus.TODO.equals(selectedStatus));
+        updateTab(doingTab, TaskStatus.DOING.equals(selectedStatus));
+        updateTab(doneTab, TaskStatus.DONE.equals(selectedStatus));
+    }
+
+    private void updateTab(TextView tab, boolean selected) {
+        tab.setSelected(selected);
+        tab.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+        tab.setTextColor(getActivity().getColor(selected ? R.color.primary : R.color.text_secondary));
+        if (selected) {
+            tab.setBackgroundResource(R.drawable.bg_chip_blue);
+        } else {
+            tab.setBackground(null);
+        }
     }
 
     private void renderTaskResult(AppResult<List<LearningActionCard>> result) {

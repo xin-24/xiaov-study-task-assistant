@@ -51,11 +51,17 @@ public class SqliteTaskRepository implements TaskRepository {
         appExecutors.mainThread(() -> callback.onResult(AppResult.loading()));
         appExecutors.diskIO(() -> {
             try {
-                SQLiteDatabase db = dbHelper.getReadableDatabase();
+                SQLiteDatabase db = dbHelper.getWritableDatabase();
+                taskDao.updateExpiredActiveTasksToEnded(db, System.currentTimeMillis(), System.currentTimeMillis());
                 List<LearningActionCard> cards = taskDao.queryAllCards(db);
                 if (cards.isEmpty()) {
                     appExecutors.mainThread(() -> callback.onResult(AppResult.empty("暂无学习任务")));
                     return;
+                }
+                // 加载每个任务的子任务
+                for (LearningActionCard card : cards) {
+                    List<SubTask> subtasks = subTaskDao.getSubtasksByCardId(db, card.getId());
+                    card.getSubtasks().addAll(subtasks);
                 }
                 appExecutors.mainThread(() -> callback.onResult(AppResult.success(cards)));
             } catch (Exception exception) {
@@ -122,6 +128,12 @@ public class SqliteTaskRepository implements TaskRepository {
     public void deleteLearningCard(long cardId, AppCallback<DeleteCardResult> callback) {
         appExecutors.mainThread(() -> callback.onResult(AppResult.loading()));
         appExecutors.diskIO(() -> deleteLearningCardInTransaction(cardId, callback));
+    }
+
+    @Override
+    public void startLearningCard(long cardId, AppCallback<DeleteCardResult> callback) {
+        appExecutors.mainThread(() -> callback.onResult(AppResult.loading()));
+        appExecutors.diskIO(() -> startLearningCardInTransaction(cardId, callback));
     }
 
     @Override
@@ -231,6 +243,28 @@ public class SqliteTaskRepository implements TaskRepository {
         });
     }
 
+    private void startLearningCardInTransaction(long cardId, AppCallback<DeleteCardResult> callback) {
+        try {
+            SQLiteDatabase db = dbHelper.getWritableDatabase();
+            LearningActionCard card = taskDao.getCardById(db, cardId);
+            if (card == null) {
+                appExecutors.mainThread(() -> callback.onResult(AppResult.empty("任务不存在")));
+                return;
+            }
+
+            long now = System.currentTimeMillis();
+            String targetStatus = now >= card.getDeadline() ? TaskStatus.ENDED : TaskStatus.DOING;
+            taskDao.updateStatus(db, cardId, targetStatus, now);
+            String message = TaskStatus.ENDED.equals(targetStatus) ? "任务已到DDL，已结束" : "任务已开始";
+            DeleteCardResult result = new DeleteCardResult(cardId, true, message);
+            appExecutors.mainThread(() -> callback.onResult(AppResult.success(result)));
+        } catch (Exception exception) {
+            appExecutors.mainThread(() -> callback.onResult(
+                    AppResult.error("开始学习任务失败", exception)
+            ));
+        }
+    }
+
     private void deleteLearningCardInTransaction(long cardId, AppCallback<DeleteCardResult> callback) {
         SQLiteDatabase db = null;
         boolean transactionStarted = false;
@@ -297,5 +331,20 @@ public class SqliteTaskRepository implements TaskRepository {
             DeleteCardResult cancelResult = new DeleteCardResult(cardId, cancelled, message);
             appExecutors.mainThread(() -> callback.onResult(AppResult.success(cancelResult)));
         }));
+    }
+
+    @Override
+    public void toggleSubtask(long subtaskId, String newStatus, AppCallback<Boolean> callback) {
+        appExecutors.diskIO(() -> {
+            try {
+                SQLiteDatabase db = dbHelper.getWritableDatabase();
+                subTaskDao.updateSubtaskStatus(db, subtaskId, newStatus);
+                appExecutors.mainThread(() -> callback.onResult(AppResult.success(true)));
+            } catch (Exception exception) {
+                appExecutors.mainThread(() -> callback.onResult(
+                        AppResult.error("更新子任务失败", exception)
+                ));
+            }
+        });
     }
 }

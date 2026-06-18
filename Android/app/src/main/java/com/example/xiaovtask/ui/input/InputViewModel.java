@@ -36,4 +36,12 @@ public class InputViewModel {
         }
         noticeRepository.analyzeNoticeImage(imageUri, recognitionResult::setValue);
     }
+
+    public void analyzeNoticeAudio(Uri audioUri) {
+        if (audioUri == null) {
+            recognitionResult.setValue(AppResult.empty("请选择语音文件"));
+            return;
+        }
+        noticeRepository.analyzeNoticeAudio(audioUri, recognitionResult::setValue);
+    }
 }

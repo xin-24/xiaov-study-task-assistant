@@ -1,12 +1,15 @@
 package com.example.xiaovtask.ui.confirm;
 
 import android.app.Fragment;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -19,6 +22,8 @@ import com.example.xiaovtask.di.ServiceLocator;
 import com.example.xiaovtask.model.RecognitionResult;
 import com.example.xiaovtask.model.SaveCardResult;
 import com.example.xiaovtask.ui.main.MainActivity;
+
+import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -33,19 +38,47 @@ public class ConfirmFragment extends Fragment {
     private static final String ARG_SUBJECT = "subject";
     private static final String ARG_DEADLINE = "deadline";
     private static final String ARG_REMINDER_MINUTES = "reminder_minutes";
+    private static final String ARG_SOURCE_TYPE = "source_type";
+    private static final String ARG_EVIDENCE_TEXT = "evidence_text";
+    private static final String ARG_AI_INFERENCE = "ai_inference";
+    private static final String ARG_SUBMIT_ENTRY = "submit_entry";
+    private static final String ARG_DEADLINE_TIME_DEFAULTED = "deadline_time_defaulted";
+    private static final String ARG_SUBMIT_ENTRY_MISSING = "submit_entry_missing";
+    private static final String ARG_CLARIFICATION_QUESTIONS = "clarification_questions";
     private static final String ARG_SUBTASKS = "subtasks";
+    private static final String ARG_CONFIDENCE_JSON = "confidence_json";
+    private static final String ARG_MATERIALS = "materials";
+    private static final String ARG_URGENCY = "urgency";
 
     private EditText titleEditText;
     private EditText subjectEditText;
     private EditText deadlineEditText;
     private EditText reminderEditText;
+    private EditText submitEntryEditText;
     private TextView sourceText;
+    private TextView sourceTypeText;
+    private TextView evidenceText;
+    private TextView aiInferenceText;
+    private LinearLayout clarificationBlock;
+    private TextView clarificationText;
     private TextView messageText;
     private ProgressBar progressBar;
     private Button saveButton;
+    // 置信度标签
+    private TextView titleConfidenceText;
+    private TextView subjectConfidenceText;
+    private TextView deadlineConfidenceText;
+    private TextView submitEntryConfidenceText;
+    // 材料清单
+    private LinearLayout materialsBlock;
+    private TextView materialsText;
     private ConfirmViewModel viewModel;
     private Observer<AppResult<SaveCardResult>> saveObserver;
     private ArrayList<String> suggestedSubtasks;
+    private ArrayList<String> materials;
+    private boolean deadlineTimeDefaulted;
+    private boolean submitEntryMissing;
+    private String confidenceJson;
 
     public static ConfirmFragment newInstance(RecognitionResult result) {
         ConfirmFragment fragment = new ConfirmFragment();
@@ -55,7 +88,17 @@ public class ConfirmFragment extends Fragment {
         args.putString(ARG_SUBJECT, result.getSubject());
         args.putLong(ARG_DEADLINE, result.getDeadline());
         args.putInt(ARG_REMINDER_MINUTES, result.getReminderBeforeMinutes());
+        args.putString(ARG_SOURCE_TYPE, result.getSourceType());
+        args.putString(ARG_EVIDENCE_TEXT, result.getEvidenceText());
+        args.putString(ARG_AI_INFERENCE, result.getAiInference());
+        args.putString(ARG_SUBMIT_ENTRY, result.getSubmitEntry());
+        args.putBoolean(ARG_DEADLINE_TIME_DEFAULTED, result.isDeadlineTimeDefaulted());
+        args.putBoolean(ARG_SUBMIT_ENTRY_MISSING, result.isSubmitEntryMissing());
+        args.putStringArrayList(ARG_CLARIFICATION_QUESTIONS, new ArrayList<>(result.getClarificationQuestions()));
         args.putStringArrayList(ARG_SUBTASKS, new ArrayList<>(result.getSuggestedSubtasks()));
+        args.putString(ARG_CONFIDENCE_JSON, result.getConfidenceJson());
+        args.putStringArrayList(ARG_MATERIALS, new ArrayList<>(result.getMaterials()));
+        args.putString(ARG_URGENCY, result.getUrgency());
         fragment.setArguments(args);
         return fragment;
     }
@@ -83,10 +126,24 @@ public class ConfirmFragment extends Fragment {
         subjectEditText = view.findViewById(R.id.confirmSubjectEditText);
         deadlineEditText = view.findViewById(R.id.confirmDeadlineEditText);
         reminderEditText = view.findViewById(R.id.confirmReminderEditText);
+        submitEntryEditText = view.findViewById(R.id.confirmSubmitEntryEditText);
         sourceText = view.findViewById(R.id.confirmSourceText);
+        sourceTypeText = view.findViewById(R.id.confirmSourceTypeText);
+        evidenceText = view.findViewById(R.id.confirmEvidenceText);
+        aiInferenceText = view.findViewById(R.id.confirmAiInferenceText);
+        clarificationBlock = view.findViewById(R.id.confirmClarificationBlock);
+        clarificationText = view.findViewById(R.id.confirmClarificationText);
         messageText = view.findViewById(R.id.confirmMessageText);
         progressBar = view.findViewById(R.id.confirmProgressBar);
         saveButton = view.findViewById(R.id.confirmSaveButton);
+        // 置信度标签
+        titleConfidenceText = view.findViewById(R.id.confirmTitleConfidence);
+        subjectConfidenceText = view.findViewById(R.id.confirmSubjectConfidence);
+        deadlineConfidenceText = view.findViewById(R.id.confirmDeadlineConfidence);
+        submitEntryConfidenceText = view.findViewById(R.id.confirmSubmitEntryConfidence);
+        // 材料清单
+        materialsBlock = view.findViewById(R.id.confirmMaterialsBlock);
+        materialsText = view.findViewById(R.id.confirmMaterialsText);
     }
 
     private void setupInitialValues() {
@@ -98,11 +155,33 @@ public class ConfirmFragment extends Fragment {
         subjectEditText.setText(args.getString(ARG_SUBJECT));
         deadlineEditText.setText(formatDeadline(args.getLong(ARG_DEADLINE)));
         reminderEditText.setText(String.valueOf(args.getInt(ARG_REMINDER_MINUTES)));
+        submitEntryEditText.setText(args.getString(ARG_SUBMIT_ENTRY));
         sourceText.setText(args.getString(ARG_RAW_TEXT));
+        sourceTypeText.setText(getString(
+                R.string.confirm_source_type_format,
+                orDefault(args.getString(ARG_SOURCE_TYPE), getString(R.string.notice_source_text))
+        ));
+        evidenceText.setText(getString(
+                R.string.confirm_evidence_format,
+                orDefault(args.getString(ARG_EVIDENCE_TEXT), args.getString(ARG_RAW_TEXT))
+        ));
+        aiInferenceText.setText(getString(
+                R.string.confirm_ai_inference_format,
+                orDefault(args.getString(ARG_AI_INFERENCE), buildAiInference(args.getLong(ARG_DEADLINE)))
+        ));
         suggestedSubtasks = args.getStringArrayList(ARG_SUBTASKS);
         if (suggestedSubtasks == null) {
             suggestedSubtasks = new ArrayList<>();
         }
+        deadlineTimeDefaulted = args.getBoolean(ARG_DEADLINE_TIME_DEFAULTED);
+        submitEntryMissing = args.getBoolean(ARG_SUBMIT_ENTRY_MISSING);
+        renderClarificationQuestions(args.getStringArrayList(ARG_CLARIFICATION_QUESTIONS));
+        // 置信度
+        confidenceJson = args.getString(ARG_CONFIDENCE_JSON);
+        renderConfidenceTags(confidenceJson);
+        // 材料清单
+        materials = args.getStringArrayList(ARG_MATERIALS);
+        renderMaterials(materials);
     }
 
     private void setupViewModel() {
@@ -124,7 +203,17 @@ public class ConfirmFragment extends Fragment {
         result.setSubject(subjectEditText.getText().toString());
         result.setDeadline(deadline);
         result.setReminderBeforeMinutes(parseReminderMinutes());
+        result.setSourceType(readFormattedValue(sourceTypeText.getText().toString(), "来源："));
+        result.setEvidenceText(readFormattedValue(evidenceText.getText().toString(), "证据："));
+        result.setAiInference(readFormattedValue(aiInferenceText.getText().toString(), "AI推断："));
+        result.setSubmitEntry(submitEntryEditText.getText().toString().trim());
+        result.setDeadlineTimeDefaulted(deadlineTimeDefaulted);
+        result.setSubmitEntryMissing(submitEntryMissing && result.getSubmitEntry().isEmpty());
+        result.setClarificationQuestions(buildCurrentClarificationNotes(result.getSubmitEntry()));
         result.setSuggestedSubtasks(suggestedSubtasks);
+        result.setConfidenceJson(confidenceJson);
+        result.setMaterials(materials);
+        result.setUrgency(getArguments() != null ? getArguments().getString(ARG_URGENCY, "normal") : "normal");
         viewModel.saveRecognitionResult(result);
     }
 
@@ -144,6 +233,68 @@ public class ConfirmFragment extends Fragment {
         }
         messageText.setText(result.getMessage() == null ? getString(R.string.confirm_save_error) : result.getMessage());
         messageText.setVisibility(View.VISIBLE);
+    }
+
+    /**
+     * 根据置信度JSON在各字段旁显示置信度标签。
+     * 高(≥0.8)绿色 / 中(0.5~0.8)橙色 / 低(<0.5)红色
+     */
+    private void renderConfidenceTags(String confidenceJsonStr) {
+        if (confidenceJsonStr == null || confidenceJsonStr.isEmpty()) {
+            return;
+        }
+        try {
+            JSONObject conf = new JSONObject(confidenceJsonStr);
+            setConfidenceTag(titleConfidenceText, conf.optDouble("title", 0.7));
+            setConfidenceTag(subjectConfidenceText, conf.optDouble("subject", 0.7));
+            setConfidenceTag(deadlineConfidenceText, conf.optDouble("deadline", 0.7));
+            setConfidenceTag(submitEntryConfidenceText, conf.optDouble("submit_entry", 0.5));
+        } catch (Exception ignored) {
+            // 解析失败不展示置信度
+        }
+    }
+
+    private void setConfidenceTag(TextView tagView, double confidence) {
+        if (tagView == null) return;
+        String label;
+        int bgColor;
+        int textColor;
+        if (confidence >= 0.8) {
+            label = "高置信";
+            bgColor = 0xFFE8F5E9; // 浅绿
+            textColor = 0xFF2E7D32; // 深绿
+        } else if (confidence >= 0.5) {
+            label = "需确认";
+            bgColor = 0xFFFFF3E0; // 浅橙
+            textColor = 0xFFE65100; // 深橙
+        } else {
+            label = "低置信";
+            bgColor = 0xFFFFEBEE; // 浅红
+            textColor = 0xFFC62828; // 深红
+        }
+        tagView.setText(label);
+        tagView.setTextColor(textColor);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(bgColor);
+        bg.setCornerRadius(8f);
+        tagView.setBackground(bg);
+        tagView.setVisibility(View.VISIBLE);
+    }
+
+    private void renderMaterials(ArrayList<String> materialsList) {
+        if (materialsList == null || materialsList.isEmpty()) {
+            if (materialsBlock != null) materialsBlock.setVisibility(View.GONE);
+            return;
+        }
+        if (materialsBlock != null) materialsBlock.setVisibility(View.VISIBLE);
+        if (materialsText != null) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < materialsList.size(); i++) {
+                if (i > 0) sb.append("、");
+                sb.append(materialsList.get(i));
+            }
+            materialsText.setText(sb.toString());
+        }
     }
 
     private String formatDeadline(long deadline) {
@@ -170,5 +321,80 @@ public class ConfirmFragment extends Fragment {
         } catch (Exception exception) {
             return 60;
         }
+    }
+
+    private String orDefault(String value, String fallback) {
+        if (value == null || value.trim().isEmpty()) {
+            return fallback == null ? "" : fallback;
+        }
+        return value;
+    }
+
+    private String buildAiInference(long deadline) {
+        return "DDL = " + formatDeadline(deadline);
+    }
+
+    private String readFormattedValue(String value, String prefix) {
+        if (value == null) {
+            return "";
+        }
+        String normalized = value.trim();
+        if (normalized.startsWith(prefix)) {
+            return normalized.substring(prefix.length()).trim();
+        }
+        return normalized;
+    }
+
+    private void renderClarificationQuestions(ArrayList<String> questions) {
+        ArrayList<String> displayQuestions = new ArrayList<>();
+        if (questions != null) {
+            for (String question : questions) {
+                addQuestion(displayQuestions, question);
+            }
+        }
+        if (deadlineTimeDefaulted) {
+            addQuestion(displayQuestions, getString(R.string.confirm_deadline_default_question));
+        }
+        if (submitEntryMissing) {
+            addQuestion(displayQuestions, getString(R.string.confirm_submit_entry_missing_question));
+        }
+        if (displayQuestions.isEmpty()) {
+            clarificationBlock.setVisibility(View.GONE);
+            return;
+        }
+        clarificationBlock.setVisibility(View.VISIBLE);
+        clarificationText.setText(joinLines(displayQuestions));
+    }
+
+    private ArrayList<String> buildCurrentClarificationNotes(String submitEntry) {
+        ArrayList<String> notes = new ArrayList<>();
+        if (deadlineTimeDefaulted) {
+            addQuestion(notes, getString(R.string.confirm_deadline_default_note));
+        }
+        if (submitEntryMissing && (submitEntry == null || submitEntry.trim().isEmpty())) {
+            addQuestion(notes, getString(R.string.confirm_submit_entry_missing_note));
+        }
+        return notes;
+    }
+
+    private void addQuestion(ArrayList<String> questions, String question) {
+        if (question == null) {
+            return;
+        }
+        String normalized = question.trim();
+        if (!normalized.isEmpty() && !questions.contains(normalized)) {
+            questions.add(normalized);
+        }
+    }
+
+    private String joinLines(ArrayList<String> values) {
+        StringBuilder builder = new StringBuilder();
+        for (int i = 0; i < values.size(); i++) {
+            if (i > 0) {
+                builder.append('\n');
+            }
+            builder.append("· ").append(values.get(i));
+        }
+        return builder.toString();
     }
 }

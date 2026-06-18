@@ -9,4 +9,6 @@ public interface ChatRepository {
     void getMessages(AppCallback<List<ChatMessage>> callback);
 
     void ask(String question, AppCallback<List<ChatMessage>> callback);
+
+    void clearMessages(AppCallback<List<ChatMessage>> callback);
 }

@@ -7,15 +7,27 @@ public class LearningActionCard {
     private final long id;
     private final String title;
     private final String course;
+    private final long latestStartTime;
     private final long deadline;
     private final String status;
+    private final String sourceType;
+    private final String evidenceText;
+    private final String aiInference;
+    private final String submitEntry;
+    private final String clarificationNotes;
     private final long createdAt;
     private final long updatedAt;
+    /** AI对各字段的置信度JSON，如{"title":0.9,"deadline":0.8} */
+    private final String confidenceJson;
+    /** 材料清单JSON，如["实验报告","代码截图"] */
+    private final String materialsJson;
+    /** 紧急程度：normal / urgent / overdue */
+    private final String urgency;
     private final List<SubTask> subtasks;
     private final List<Reminder> reminders;
 
     public LearningActionCard(long id, String title, String course, long deadline, String status) {
-        this(id, title, course, deadline, status, System.currentTimeMillis(), System.currentTimeMillis());
+        this(id, title, course, deadline, deadline, status, System.currentTimeMillis(), System.currentTimeMillis());
     }
 
     public LearningActionCard(
@@ -27,11 +39,76 @@ public class LearningActionCard {
             long createdAt,
             long updatedAt
     ) {
+        this(id, title, course, deadline, deadline, status, createdAt, updatedAt);
+    }
+
+    public LearningActionCard(
+            long id,
+            String title,
+            String course,
+            long latestStartTime,
+            long deadline,
+            String status,
+            long createdAt,
+            long updatedAt
+    ) {
+        this(id, title, course, latestStartTime, deadline, status, "", "", "", "", "", createdAt, updatedAt);
+    }
+
+    public LearningActionCard(
+            long id,
+            String title,
+            String course,
+            long latestStartTime,
+            long deadline,
+            String status,
+            String sourceType,
+            String evidenceText,
+            String aiInference,
+            String submitEntry,
+            String clarificationNotes,
+            long createdAt,
+            long updatedAt
+    ) {
+        this(id, title, course, latestStartTime, deadline, status, sourceType, evidenceText,
+                aiInference, submitEntry, clarificationNotes, "", "", "normal", createdAt, updatedAt);
+    }
+
+    /**
+     * 全字段构造函数，包含置信度、材料清单、紧急程度。
+     */
+    public LearningActionCard(
+            long id,
+            String title,
+            String course,
+            long latestStartTime,
+            long deadline,
+            String status,
+            String sourceType,
+            String evidenceText,
+            String aiInference,
+            String submitEntry,
+            String clarificationNotes,
+            String confidenceJson,
+            String materialsJson,
+            String urgency,
+            long createdAt,
+            long updatedAt
+    ) {
         this.id = id;
         this.title = title;
         this.course = course;
+        this.latestStartTime = latestStartTime;
         this.deadline = deadline;
         this.status = status;
+        this.sourceType = sourceType;
+        this.evidenceText = evidenceText;
+        this.aiInference = aiInference;
+        this.submitEntry = submitEntry;
+        this.clarificationNotes = clarificationNotes;
+        this.confidenceJson = confidenceJson;
+        this.materialsJson = materialsJson;
+        this.urgency = urgency;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
         this.subtasks = new ArrayList<>();
@@ -39,7 +116,24 @@ public class LearningActionCard {
     }
 
     public LearningActionCard copyWithId(long newId) {
-        LearningActionCard card = new LearningActionCard(newId, title, course, deadline, status, createdAt, updatedAt);
+        LearningActionCard card = new LearningActionCard(
+                newId,
+                title,
+                course,
+                latestStartTime,
+                deadline,
+                status,
+                sourceType,
+                evidenceText,
+                aiInference,
+                submitEntry,
+                clarificationNotes,
+                confidenceJson,
+                materialsJson,
+                urgency,
+                createdAt,
+                updatedAt
+        );
         card.getSubtasks().addAll(subtasks);
         card.getReminders().addAll(reminders);
         return card;
@@ -57,12 +151,36 @@ public class LearningActionCard {
         return course;
     }
 
+    public long getLatestStartTime() {
+        return latestStartTime;
+    }
+
     public long getDeadline() {
         return deadline;
     }
 
     public String getStatus() {
         return status;
+    }
+
+    public String getSourceType() {
+        return sourceType;
+    }
+
+    public String getEvidenceText() {
+        return evidenceText;
+    }
+
+    public String getAiInference() {
+        return aiInference;
+    }
+
+    public String getSubmitEntry() {
+        return submitEntry;
+    }
+
+    public String getClarificationNotes() {
+        return clarificationNotes;
     }
 
     public long getCreatedAt() {
@@ -79,5 +197,17 @@ public class LearningActionCard {
 
     public List<Reminder> getReminders() {
         return reminders;
+    }
+
+    public String getConfidenceJson() {
+        return confidenceJson;
+    }
+
+    public String getMaterialsJson() {
+        return materialsJson;
+    }
+
+    public String getUrgency() {
+        return urgency;
     }
 }
