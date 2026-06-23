@@ -11,6 +11,9 @@ import com.example.xiaovtask.data.local.SubTaskDao;
 import com.example.xiaovtask.data.local.TaskDao;
 import com.example.xiaovtask.model.LearningActionCard;
 import com.example.xiaovtask.model.PlanningAdvice;
+import com.example.xiaovtask.model.PlanPreview;
+import com.example.xiaovtask.model.PlanRequest;
+import com.example.xiaovtask.service.planning.PlanManager;
 import com.example.xiaovtask.service.planning.PlanningAdvisor;
 import com.example.xiaovtask.util.AppExecutors;
 
@@ -25,6 +28,7 @@ public class SqlitePlanningRepository implements PlanningRepository {
     private final TaskDao taskDao;
     private final SubTaskDao subTaskDao;
     private final PlanningAdvisor planningAdvisor;
+    private final PlanManager planManager;
     private final AppExecutors appExecutors;
 
     public SqlitePlanningRepository(
@@ -32,12 +36,14 @@ public class SqlitePlanningRepository implements PlanningRepository {
             TaskDao taskDao,
             SubTaskDao subTaskDao,
             PlanningAdvisor planningAdvisor,
+            PlanManager planManager,
             AppExecutors appExecutors
     ) {
         this.dbHelper = dbHelper;
         this.taskDao = taskDao;
         this.subTaskDao = subTaskDao;
         this.planningAdvisor = planningAdvisor;
+        this.planManager = planManager;
         this.appExecutors = appExecutors;
     }
 
@@ -45,6 +51,12 @@ public class SqlitePlanningRepository implements PlanningRepository {
     public void getPlanningAdvice(AppCallback<PlanningAdvice> callback) {
         appExecutors.mainThread(() -> callback.onResult(AppResult.loading()));
         appExecutors.diskIO(() -> loadTaskSnapshot(callback));
+    }
+
+    @Override
+    public void previewPlan(PlanRequest request, AppCallback<PlanPreview> callback) {
+        appExecutors.mainThread(() -> callback.onResult(AppResult.loading()));
+        appExecutors.diskIO(() -> loadTasksForPlanPreview(request, callback));
     }
 
     private void loadTaskSnapshot(AppCallback<PlanningAdvice> callback) {
@@ -62,6 +74,21 @@ public class SqlitePlanningRepository implements PlanningRepository {
         }
     }
 
+    private void loadTasksForPlanPreview(
+            PlanRequest request,
+            AppCallback<PlanPreview> callback
+    ) {
+        try {
+            SQLiteDatabase db = dbHelper.getWritableDatabase();
+            long now = System.currentTimeMillis();
+            taskDao.updateExpiredActiveTasksToEnded(db, now, now);
+            List<LearningActionCard> tasks = taskDao.queryAllCards(db);
+            appExecutors.networkIO(() -> generatePlanPreview(request, tasks, callback));
+        } catch (Exception exception) {
+            deliverPlanPreviewError(callback, "Failed to load tasks for plan preview", exception);
+        }
+    }
+
     private void generateAdvice(
             List<LearningActionCard> tasks,
             AppCallback<PlanningAdvice> callback
@@ -75,8 +102,31 @@ public class SqlitePlanningRepository implements PlanningRepository {
         }
     }
 
+    private void generatePlanPreview(
+            PlanRequest request,
+            List<LearningActionCard> tasks,
+            AppCallback<PlanPreview> callback
+    ) {
+        try {
+            planManager.previewPlan(request, tasks, result ->
+                    appExecutors.mainThread(() -> callback.onResult(result))
+            );
+        } catch (Exception exception) {
+            deliverPlanPreviewError(callback, "Failed to generate plan preview", exception);
+        }
+    }
+
     private void deliverPlanningError(
             AppCallback<PlanningAdvice> callback,
+            String logMessage,
+            Exception exception
+    ) {
+        Log.e(AppConstants.TAG, logMessage, exception);
+        appExecutors.mainThread(() -> callback.onResult(AppResult.error(null, exception)));
+    }
+
+    private void deliverPlanPreviewError(
+            AppCallback<PlanPreview> callback,
             String logMessage,
             Exception exception
     ) {

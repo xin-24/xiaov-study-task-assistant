@@ -248,6 +248,84 @@
             android:inputType="number"
             android:textColor="@color/text_primary" />
 
+        <!-- M6B：用户确认后才生效的执行时间规划。 -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="@string/confirm_duration_label"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/confirmDurationEditText"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="2dp"
+            android:hint="@string/confirm_duration_hint"
+            android:inputType="number"
+            android:textColor="@color/text_primary" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="@string/confirm_preferred_start_label"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/confirmPreferredStartEditText"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="2dp"
+            android:hint="@string/confirm_preferred_start_hint"
+            android:inputType="datetime"
+            android:textColor="@color/text_primary" />
+
+        <Button
+            android:id="@+id/confirmPreviewPlanButton"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="8dp"
+            android:text="@string/confirm_preview_plan"
+            android:textAllCaps="false" />
+
+        <LinearLayout
+            android:id="@+id/confirmPlanPreviewBlock"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_chip_blue"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/confirmPlanPreviewText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
+
+            <CheckBox
+                android:id="@+id/confirmUsePlanCheckBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:enabled="false"
+                android:text="@string/confirm_use_plan"
+                android:textColor="@color/text_primary" />
+
+            <CheckBox
+                android:id="@+id/confirmPlanStartReminderCheckBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:enabled="false"
+                android:text="@string/confirm_plan_start_reminder"
+                android:textColor="@color/text_primary" />
+        </LinearLayout>
+
         <!-- 提交入口 + 置信度 -->
         <LinearLayout
             android:layout_width="match_parent"

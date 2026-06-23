@@ -26,6 +26,10 @@ public class TaskDao {
         values.put("confidence_json", card.getConfidenceJson());
         values.put("materials_json", card.getMaterialsJson());
         values.put("urgency", card.getUrgency());
+        values.put("estimated_duration_minutes", card.getEstimatedDurationMinutes());
+        values.put("planned_start_time", card.getPlannedStartTime());
+        values.put("planned_end_time", card.getPlannedEndTime());
+        values.put("last_progress_at", card.getLastProgressAt());
         values.put("created_at", card.getCreatedAt());
         values.put("updated_at", card.getUpdatedAt());
         return db.insertOrThrow(DBHelper.TABLE_LEARNING_CARD, null, values);
@@ -111,7 +115,11 @@ public class TaskDao {
                 readOptionalString(cursor, "materials_json"),
                 readOptionalString(cursor, "urgency"),
                 cursor.getLong(cursor.getColumnIndexOrThrow("created_at")),
-                cursor.getLong(cursor.getColumnIndexOrThrow("updated_at"))
+                cursor.getLong(cursor.getColumnIndexOrThrow("updated_at")),
+                readOptionalInteger(cursor, "estimated_duration_minutes"),
+                readOptionalLong(cursor, "planned_start_time"),
+                readOptionalLong(cursor, "planned_end_time"),
+                readOptionalLong(cursor, "last_progress_at")
         );
     }
 
@@ -129,5 +137,21 @@ public class TaskDao {
             return "";
         }
         return cursor.getString(columnIndex);
+    }
+
+    private Integer readOptionalInteger(Cursor cursor, String columnName) {
+        int columnIndex = cursor.getColumnIndex(columnName);
+        if (columnIndex == -1 || cursor.isNull(columnIndex)) {
+            return null;
+        }
+        return cursor.getInt(columnIndex);
+    }
+
+    private Long readOptionalLong(Cursor cursor, String columnName) {
+        int columnIndex = cursor.getColumnIndex(columnName);
+        if (columnIndex == -1 || cursor.isNull(columnIndex)) {
+            return null;
+        }
+        return cursor.getLong(columnIndex);
     }
 }

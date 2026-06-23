@@ -24,11 +24,15 @@ import com.example.xiaovtask.service.ai.RemoteNoticeAnalyzer;
 import com.example.xiaovtask.service.ask.AskVService;
 import com.example.xiaovtask.service.ask.RemoteAskVService;
 import com.example.xiaovtask.service.planning.PlanningAdvisor;
+import com.example.xiaovtask.service.planning.LocalPlanManager;
+import com.example.xiaovtask.service.planning.PlanManager;
 import com.example.xiaovtask.service.planning.RuleBasedPlanningAdvisor;
 import com.example.xiaovtask.service.reminder.AlarmReminderScheduler;
 import com.example.xiaovtask.service.reminder.ReminderScheduler;
 import com.example.xiaovtask.util.AppExecutors;
 import com.example.xiaovtask.util.TaskRiskCalculator;
+import com.example.xiaovtask.util.ConflictDetector;
+import com.example.xiaovtask.util.TimeSlotFinder;
 
 public final class ServiceLocator {
     private static Context appContext;
@@ -49,6 +53,7 @@ public final class ServiceLocator {
     private static ReminderScheduler reminderScheduler;
     private static AskVService askVService;
     private static PlanningAdvisor planningAdvisor;
+    private static PlanManager planManager;
     private static boolean initialized;
 
     private ServiceLocator() {
@@ -106,6 +111,7 @@ public final class ServiceLocator {
                     provideTaskDao(),
                     provideSubTaskDao(),
                     providePlanningAdvisor(),
+                    providePlanManager(),
                     provideAppExecutors()
             );
         }
@@ -146,6 +152,14 @@ public final class ServiceLocator {
             planningAdvisor = new RuleBasedPlanningAdvisor(new TaskRiskCalculator());
         }
         return planningAdvisor;
+    }
+
+    public static synchronized PlanManager providePlanManager() {
+        ensureInitialized();
+        if (planManager == null) {
+            planManager = new LocalPlanManager(new TimeSlotFinder(), new ConflictDetector());
+        }
+        return planManager;
     }
 
     public static synchronized ChatRepository provideChatRepository() {

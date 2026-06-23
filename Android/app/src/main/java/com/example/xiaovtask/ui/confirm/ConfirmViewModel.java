@@ -7,10 +7,14 @@ import com.example.xiaovtask.common.AppResult;
 import com.example.xiaovtask.constant.ReminderStatus;
 import com.example.xiaovtask.constant.TaskStatus;
 import com.example.xiaovtask.model.LearningActionCard;
+import com.example.xiaovtask.model.PlanPreview;
+import com.example.xiaovtask.model.PlanRequest;
 import com.example.xiaovtask.model.RecognitionResult;
 import com.example.xiaovtask.model.Reminder;
 import com.example.xiaovtask.model.SaveCardResult;
 import com.example.xiaovtask.model.SubTask;
+import com.example.xiaovtask.model.TimeSlot;
+import com.example.xiaovtask.repository.PlanningRepository;
 import com.example.xiaovtask.repository.TaskRepository;
 
 import org.json.JSONArray;
@@ -19,22 +23,51 @@ public class ConfirmViewModel {
     private static final long MINUTE_IN_MILLIS = 60L * 1000L;
 
     private final TaskRepository taskRepository;
+    private final PlanningRepository planningRepository;
     private final MutableLiveData<AppResult<SaveCardResult>> saveResult = new MutableLiveData<>();
+    private final MutableLiveData<AppResult<PlanPreview>> planPreviewResult = new MutableLiveData<>();
 
-    public ConfirmViewModel(TaskRepository taskRepository) {
+    public ConfirmViewModel(TaskRepository taskRepository, PlanningRepository planningRepository) {
         this.taskRepository = taskRepository;
+        this.planningRepository = planningRepository;
     }
 
     public LiveData<AppResult<SaveCardResult>> getSaveResult() {
         return saveResult;
     }
 
-    public void saveRecognitionResult(RecognitionResult result) {
-        LearningActionCard card = buildCard(result);
+    public LiveData<AppResult<PlanPreview>> getPlanPreviewResult() {
+        return planPreviewResult;
+    }
+
+    public void previewPlan(long deadline, int durationMinutes, Long preferredStartTime) {
+        planningRepository.previewPlan(
+                new PlanRequest(deadline, durationMinutes, preferredStartTime),
+                planPreviewResult::setValue
+        );
+    }
+
+    public void saveRecognitionResult(
+            RecognitionResult result,
+            int durationMinutes,
+            TimeSlot plannedSlot,
+            boolean addPlanStartReminder
+    ) {
+        LearningActionCard card = buildCard(
+                result,
+                durationMinutes,
+                plannedSlot,
+                addPlanStartReminder
+        );
         taskRepository.saveLearningCard(card, saveResult::setValue);
     }
 
-    private LearningActionCard buildCard(RecognitionResult result) {
+    private LearningActionCard buildCard(
+            RecognitionResult result,
+            int durationMinutes,
+            TimeSlot plannedSlot,
+            boolean addPlanStartReminder
+    ) {
         long now = System.currentTimeMillis();
         long latestStartTime = calculateLatestStartTime(result);
         String materialsJson = buildMaterialsJson(result);
@@ -54,7 +87,11 @@ public class ConfirmViewModel {
                 materialsJson,
                 result.getUrgency() != null ? result.getUrgency() : "normal",
                 now,
-                now
+                now,
+                durationMinutes,
+                plannedSlot == null ? null : plannedSlot.getStartMillis(),
+                plannedSlot == null ? null : plannedSlot.getEndMillis(),
+                null
         );
         for (int i = 0; i < result.getSuggestedSubtasks().size(); i++) {
             card.getSubtasks().add(new SubTask(
@@ -65,7 +102,7 @@ public class ConfirmViewModel {
                     i
             ));
         }
-        buildReminderChain(card, result);
+        buildReminderChain(card, result, addPlanStartReminder);
         return card;
     }
 
@@ -105,7 +142,11 @@ public class ConfirmViewModel {
      * 3. DDL前2小时
      * 跳过已过去的提醒时间。
      */
-    private void buildReminderChain(LearningActionCard card, RecognitionResult result) {
+    private void buildReminderChain(
+            LearningActionCard card,
+            RecognitionResult result,
+            boolean addPlanStartReminder
+    ) {
         long now = System.currentTimeMillis();
         long deadline = result.getDeadline();
         String title = result.getTitle();
@@ -163,6 +204,17 @@ public class ConfirmViewModel {
                 reminder.setStatus(ReminderStatus.PENDING);
                 card.getReminders().add(reminder);
             }
+        }
+
+        if (addPlanStartReminder
+                && card.getPlannedStartTime() != null
+                && card.getPlannedStartTime() > now) {
+            Reminder reminder = new Reminder();
+            reminder.setTitle(title);
+            reminder.setRemindType("PLAN_START");
+            reminder.setRemindTime(card.getPlannedStartTime());
+            reminder.setStatus(ReminderStatus.PENDING);
+            card.getReminders().add(reminder);
         }
     }
 }

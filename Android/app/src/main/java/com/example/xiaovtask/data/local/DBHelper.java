@@ -6,7 +6,7 @@ import android.database.sqlite.SQLiteOpenHelper;
 
 public class DBHelper extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "xiaov_task.db";
-    private static final int DATABASE_VERSION = 8;
+    private static final int DATABASE_VERSION = 9;
 
     public static final String TABLE_LEARNING_CARD = "learning_card";
     public static final String TABLE_SUB_TASK = "sub_task";
@@ -54,6 +54,16 @@ public class DBHelper extends SQLiteOpenHelper {
         if (oldVersion < 8) {
             createUserProfileTable(db);
         }
+        if (oldVersion < 9) {
+            db.execSQL("ALTER TABLE " + TABLE_LEARNING_CARD
+                    + " ADD COLUMN estimated_duration_minutes INTEGER");
+            db.execSQL("ALTER TABLE " + TABLE_LEARNING_CARD
+                    + " ADD COLUMN planned_start_time INTEGER");
+            db.execSQL("ALTER TABLE " + TABLE_LEARNING_CARD
+                    + " ADD COLUMN planned_end_time INTEGER");
+            db.execSQL("ALTER TABLE " + TABLE_LEARNING_CARD
+                    + " ADD COLUMN last_progress_at INTEGER");
+        }
     }
 
     private void createLearningCardTable(SQLiteDatabase db) {
@@ -72,6 +82,10 @@ public class DBHelper extends SQLiteOpenHelper {
                 + "confidence_json TEXT,"
                 + "materials_json TEXT,"
                 + "urgency TEXT,"
+                + "estimated_duration_minutes INTEGER,"
+                + "planned_start_time INTEGER,"
+                + "planned_end_time INTEGER,"
+                + "last_progress_at INTEGER,"
                 + "created_at INTEGER NOT NULL,"
                 + "updated_at INTEGER NOT NULL"
                 + ")");

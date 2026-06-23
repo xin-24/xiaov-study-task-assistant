@@ -9,6 +9,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -22,7 +23,10 @@ import com.example.xiaovtask.common.AppResult;
 import com.example.xiaovtask.constant.AppConstants;
 import com.example.xiaovtask.di.ServiceLocator;
 import com.example.xiaovtask.model.RecognitionResult;
+import com.example.xiaovtask.model.PlanPreview;
 import com.example.xiaovtask.model.SaveCardResult;
+import com.example.xiaovtask.model.TimeConflict;
+import com.example.xiaovtask.model.TimeSlot;
 import com.example.xiaovtask.ui.main.MainActivity;
 
 import org.json.JSONObject;
@@ -56,6 +60,8 @@ public class ConfirmFragment extends Fragment {
     private EditText subjectEditText;
     private EditText deadlineEditText;
     private EditText reminderEditText;
+    private EditText durationEditText;
+    private EditText preferredStartEditText;
     private EditText submitEntryEditText;
     private TextView sourceText;
     private TextView sourceTypeText;
@@ -66,6 +72,11 @@ public class ConfirmFragment extends Fragment {
     private TextView messageText;
     private ProgressBar progressBar;
     private Button saveButton;
+    private Button previewPlanButton;
+    private LinearLayout planPreviewBlock;
+    private TextView planPreviewText;
+    private CheckBox usePlanCheckBox;
+    private CheckBox planStartReminderCheckBox;
     // 置信度标签
     private TextView titleConfidenceText;
     private TextView subjectConfidenceText;
@@ -76,11 +87,16 @@ public class ConfirmFragment extends Fragment {
     private TextView materialsText;
     private ConfirmViewModel viewModel;
     private Observer<AppResult<SaveCardResult>> saveObserver;
+    private Observer<AppResult<PlanPreview>> planPreviewObserver;
     private ArrayList<String> suggestedSubtasks;
     private ArrayList<String> materials;
     private boolean deadlineTimeDefaulted;
     private boolean submitEntryMissing;
     private String confidenceJson;
+    private PlanPreview latestPlanPreview;
+    private long previewDeadline;
+    private int previewDuration;
+    private Long previewPreferredStart;
 
     public static ConfirmFragment newInstance(RecognitionResult result) {
         ConfirmFragment fragment = new ConfirmFragment();
@@ -112,6 +128,13 @@ public class ConfirmFragment extends Fragment {
         setupInitialValues();
         setupViewModel();
         saveButton.setOnClickListener(button -> saveEditedResult());
+        previewPlanButton.setOnClickListener(button -> previewPlan());
+        usePlanCheckBox.setOnCheckedChangeListener((button, checked) -> {
+            planStartReminderCheckBox.setEnabled(checked);
+            if (!checked) {
+                planStartReminderCheckBox.setChecked(false);
+            }
+        });
         return view;
     }
 
@@ -119,6 +142,9 @@ public class ConfirmFragment extends Fragment {
     public void onDestroyView() {
         if (viewModel != null && saveObserver != null) {
             viewModel.getSaveResult().removeObserver(saveObserver);
+        }
+        if (viewModel != null && planPreviewObserver != null) {
+            viewModel.getPlanPreviewResult().removeObserver(planPreviewObserver);
         }
         super.onDestroyView();
     }
@@ -128,6 +154,8 @@ public class ConfirmFragment extends Fragment {
         subjectEditText = view.findViewById(R.id.confirmSubjectEditText);
         deadlineEditText = view.findViewById(R.id.confirmDeadlineEditText);
         reminderEditText = view.findViewById(R.id.confirmReminderEditText);
+        durationEditText = view.findViewById(R.id.confirmDurationEditText);
+        preferredStartEditText = view.findViewById(R.id.confirmPreferredStartEditText);
         submitEntryEditText = view.findViewById(R.id.confirmSubmitEntryEditText);
         sourceText = view.findViewById(R.id.confirmSourceText);
         sourceTypeText = view.findViewById(R.id.confirmSourceTypeText);
@@ -138,6 +166,11 @@ public class ConfirmFragment extends Fragment {
         messageText = view.findViewById(R.id.confirmMessageText);
         progressBar = view.findViewById(R.id.confirmProgressBar);
         saveButton = view.findViewById(R.id.confirmSaveButton);
+        previewPlanButton = view.findViewById(R.id.confirmPreviewPlanButton);
+        planPreviewBlock = view.findViewById(R.id.confirmPlanPreviewBlock);
+        planPreviewText = view.findViewById(R.id.confirmPlanPreviewText);
+        usePlanCheckBox = view.findViewById(R.id.confirmUsePlanCheckBox);
+        planStartReminderCheckBox = view.findViewById(R.id.confirmPlanStartReminderCheckBox);
         // 置信度标签
         titleConfidenceText = view.findViewById(R.id.confirmTitleConfidence);
         subjectConfidenceText = view.findViewById(R.id.confirmSubjectConfidence);
@@ -157,6 +190,7 @@ public class ConfirmFragment extends Fragment {
         subjectEditText.setText(args.getString(ARG_SUBJECT));
         deadlineEditText.setText(formatDeadline(args.getLong(ARG_DEADLINE)));
         reminderEditText.setText(String.valueOf(args.getInt(ARG_REMINDER_MINUTES)));
+        durationEditText.setText("60");
         submitEntryEditText.setText(args.getString(ARG_SUBMIT_ENTRY));
         sourceText.setText(args.getString(ARG_RAW_TEXT));
         sourceTypeText.setText(getString(
@@ -187,16 +221,29 @@ public class ConfirmFragment extends Fragment {
     }
 
     private void setupViewModel() {
-        viewModel = new ConfirmViewModel(ServiceLocator.provideTaskRepository());
+        viewModel = new ConfirmViewModel(
+                ServiceLocator.provideTaskRepository(),
+                ServiceLocator.providePlanningRepository()
+        );
         saveObserver = this::renderSaveResult;
         viewModel.getSaveResult().observeForever(saveObserver);
+        planPreviewObserver = this::renderPlanPreview;
+        viewModel.getPlanPreviewResult().observeForever(planPreviewObserver);
     }
 
     private void saveEditedResult() {
         Long deadline = parseDeadline(deadlineEditText.getText().toString());
         if (deadline == null) {
-            messageText.setText(R.string.confirm_deadline_error);
-            messageText.setVisibility(View.VISIBLE);
+            showMessage(R.string.confirm_deadline_error);
+            return;
+        }
+        Integer durationMinutes = parseDurationMinutes();
+        if (durationMinutes == null) {
+            showMessage(R.string.confirm_duration_error);
+            return;
+        }
+        TimeSlot plannedSlot = resolveSelectedPlan(deadline, durationMinutes);
+        if (usePlanCheckBox.isChecked() && plannedSlot == null) {
             return;
         }
         RecognitionResult result = new RecognitionResult();
@@ -216,7 +263,48 @@ public class ConfirmFragment extends Fragment {
         result.setConfidenceJson(confidenceJson);
         result.setMaterials(materials);
         result.setUrgency(getArguments() != null ? getArguments().getString(ARG_URGENCY, "normal") : "normal");
-        viewModel.saveRecognitionResult(result);
+        viewModel.saveRecognitionResult(
+                result,
+                durationMinutes,
+                plannedSlot,
+                planStartReminderCheckBox.isChecked()
+        );
+    }
+
+    private void previewPlan() {
+        Long deadline = parseDeadline(deadlineEditText.getText().toString());
+        if (deadline == null) {
+            showMessage(R.string.confirm_deadline_error);
+            return;
+        }
+        Integer durationMinutes = parseDurationMinutes();
+        if (durationMinutes == null) {
+            showMessage(R.string.confirm_duration_error);
+            return;
+        }
+        Long preferredStart = parsePreferredStart();
+        if (!preferredStartEditText.getText().toString().trim().isEmpty() && preferredStart == null) {
+            showMessage(R.string.confirm_preferred_start_error);
+            return;
+        }
+        if (preferredStart != null && preferredStart <= System.currentTimeMillis()) {
+            showMessage(R.string.confirm_preferred_start_past_error);
+            return;
+        }
+        if (preferredStart != null
+                && preferredStart + durationMinutes * 60L * 1000L > deadline) {
+            showMessage(R.string.confirm_preferred_start_exceeds_deadline_error);
+            return;
+        }
+        latestPlanPreview = null;
+        usePlanCheckBox.setChecked(false);
+        usePlanCheckBox.setEnabled(false);
+        planStartReminderCheckBox.setChecked(false);
+        planStartReminderCheckBox.setEnabled(false);
+        previewDeadline = deadline;
+        previewDuration = durationMinutes;
+        previewPreferredStart = preferredStart;
+        viewModel.previewPlan(deadline, durationMinutes, preferredStart);
     }
 
     private void renderSaveResult(AppResult<SaveCardResult> result) {
@@ -234,6 +322,143 @@ public class ConfirmFragment extends Fragment {
             return;
         }
         messageText.setText(result.getMessage() == null ? getString(R.string.confirm_save_error) : result.getMessage());
+        messageText.setVisibility(View.VISIBLE);
+    }
+
+    private void renderPlanPreview(AppResult<PlanPreview> result) {
+        if (result.getStatus() == AppResult.Status.LOADING) {
+            previewPlanButton.setEnabled(false);
+            planPreviewBlock.setVisibility(View.VISIBLE);
+            planPreviewText.setText(R.string.confirm_plan_loading);
+            return;
+        }
+        previewPlanButton.setEnabled(true);
+        planPreviewBlock.setVisibility(View.VISIBLE);
+        if (result.getStatus() != AppResult.Status.SUCCESS || result.getData() == null) {
+            latestPlanPreview = null;
+            usePlanCheckBox.setEnabled(false);
+            planStartReminderCheckBox.setEnabled(false);
+            planPreviewText.setText(R.string.confirm_plan_preview_error);
+            return;
+        }
+        latestPlanPreview = result.getData();
+        TimeSlot suggestedSlot = latestPlanPreview.getSuggestedSlot();
+        if (suggestedSlot == null) {
+            usePlanCheckBox.setEnabled(false);
+            planStartReminderCheckBox.setEnabled(false);
+            planPreviewText.setText(R.string.confirm_plan_no_slot);
+            return;
+        }
+        if (latestPlanPreview.hasConflict()) {
+            usePlanCheckBox.setEnabled(false);
+            planStartReminderCheckBox.setEnabled(false);
+            planPreviewText.setText(formatConflicts(latestPlanPreview));
+            return;
+        }
+        usePlanCheckBox.setEnabled(true);
+        planPreviewText.setText(formatPlanSuggestion(latestPlanPreview));
+    }
+
+    private TimeSlot resolveSelectedPlan(long deadline, int durationMinutes) {
+        if (!usePlanCheckBox.isChecked()) {
+            return null;
+        }
+        Long preferredStart = parsePreferredStart();
+        if (preferredStart != null
+                && (preferredStart <= System.currentTimeMillis()
+                || preferredStart + durationMinutes * 60L * 1000L > deadline)) {
+            showMessage(R.string.confirm_plan_refresh_required);
+            return null;
+        }
+        if (latestPlanPreview == null
+                || latestPlanPreview.getSuggestedSlot() == null
+                || latestPlanPreview.hasConflict()
+                || previewDeadline != deadline
+                || previewDuration != durationMinutes
+                || !sameOptionalTime(previewPreferredStart, preferredStart)) {
+            showMessage(R.string.confirm_plan_refresh_required);
+            return null;
+        }
+        return latestPlanPreview.getSuggestedSlot();
+    }
+
+    private Integer parseDurationMinutes() {
+        try {
+            int duration = Integer.parseInt(durationEditText.getText().toString().trim());
+            return duration >= 1 && duration <= 720 ? duration : null;
+        } catch (Exception exception) {
+            return null;
+        }
+    }
+
+    private Long parsePreferredStart() {
+        String value = preferredStartEditText.getText().toString().trim();
+        return value.isEmpty() ? null : parseDeadline(value);
+    }
+
+    private boolean sameOptionalTime(Long left, Long right) {
+        return left == null ? right == null : left.equals(right);
+    }
+
+    private String formatPlanSuggestion(PlanPreview preview) {
+        StringBuilder text = new StringBuilder(getString(
+                R.string.confirm_plan_suggested_format,
+                formatDeadline(preview.getSuggestedSlot().getStartMillis())
+                        + " - " + formatTime(preview.getSuggestedSlot().getEndMillis())
+        ));
+        if (preview.getAlternatives().size() > 1) {
+            text.append('\n').append(getString(
+                    R.string.confirm_plan_alternatives_format,
+                    formatAlternativeSlots(preview.getAlternatives(), 1)
+            ));
+        }
+        return text.toString();
+    }
+
+    private String formatConflicts(PlanPreview preview) {
+        StringBuilder text = new StringBuilder();
+        for (TimeConflict conflict : preview.getConflicts()) {
+            if (text.length() > 0) {
+                text.append('\n');
+            }
+            text.append(getString(
+                    R.string.confirm_plan_conflict_format,
+                    conflict.getConflictingTask().getTitle(),
+                    formatDeadline(conflict.getOverlapSlot().getStartMillis())
+                            + " - " + formatTime(conflict.getOverlapSlot().getEndMillis())
+            ));
+        }
+        if (!preview.getAlternatives().isEmpty()) {
+            text.append('\n').append(getString(
+                    R.string.confirm_plan_alternatives_format,
+                    formatAlternativeSlots(preview.getAlternatives(), 0)
+            ));
+        }
+        return text.toString();
+    }
+
+    private String formatAlternativeSlots(java.util.List<TimeSlot> slots, int startIndex) {
+        StringBuilder text = new StringBuilder();
+        for (int index = startIndex; index < slots.size(); index++) {
+            if (text.length() > 0) {
+                text.append("；");
+            }
+            TimeSlot slot = slots.get(index);
+            text.append(formatDeadline(slot.getStartMillis()))
+                    .append(" - ")
+                    .append(formatTime(slot.getEndMillis()));
+        }
+        return text.toString();
+    }
+
+    private String formatTime(long time) {
+        SimpleDateFormat formatter = new SimpleDateFormat("HH:mm", Locale.CHINA);
+        formatter.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
+        return formatter.format(new Date(time));
+    }
+
+    private void showMessage(int messageResId) {
+        messageText.setText(messageResId);
         messageText.setVisibility(View.VISIBLE);
     }
 

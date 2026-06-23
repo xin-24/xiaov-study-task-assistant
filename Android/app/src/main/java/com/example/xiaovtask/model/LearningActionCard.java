@@ -23,6 +23,13 @@ public class LearningActionCard {
     private final String materialsJson;
     /** 紧急程度：normal / urgent / overdue */
     private final String urgency;
+    /** 用户确认的预计用时；历史任务为空。 */
+    private final Integer estimatedDurationMinutes;
+    /** 用户确认的计划执行时段；未规划任务为空。 */
+    private final Long plannedStartTime;
+    private final Long plannedEndTime;
+    /** 最近一次有真实进展的时间，供后续专注和回顾功能使用。 */
+    private final Long lastProgressAt;
     private final List<SubTask> subtasks;
     private final List<Reminder> reminders;
 
@@ -95,6 +102,34 @@ public class LearningActionCard {
             long createdAt,
             long updatedAt
     ) {
+        this(id, title, course, latestStartTime, deadline, status, sourceType, evidenceText,
+                aiInference, submitEntry, clarificationNotes, confidenceJson, materialsJson, urgency,
+                createdAt, updatedAt, null, null, null, null);
+    }
+
+    /** 全字段构造函数，包含用户确认的执行计划字段。 */
+    public LearningActionCard(
+            long id,
+            String title,
+            String course,
+            long latestStartTime,
+            long deadline,
+            String status,
+            String sourceType,
+            String evidenceText,
+            String aiInference,
+            String submitEntry,
+            String clarificationNotes,
+            String confidenceJson,
+            String materialsJson,
+            String urgency,
+            long createdAt,
+            long updatedAt,
+            Integer estimatedDurationMinutes,
+            Long plannedStartTime,
+            Long plannedEndTime,
+            Long lastProgressAt
+    ) {
         this.id = id;
         this.title = title;
         this.course = course;
@@ -109,6 +144,10 @@ public class LearningActionCard {
         this.confidenceJson = confidenceJson;
         this.materialsJson = materialsJson;
         this.urgency = urgency;
+        this.estimatedDurationMinutes = estimatedDurationMinutes;
+        this.plannedStartTime = plannedStartTime;
+        this.plannedEndTime = plannedEndTime;
+        this.lastProgressAt = lastProgressAt;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
         this.subtasks = new ArrayList<>();
@@ -132,7 +171,11 @@ public class LearningActionCard {
                 materialsJson,
                 urgency,
                 createdAt,
-                updatedAt
+                updatedAt,
+                estimatedDurationMinutes,
+                plannedStartTime,
+                plannedEndTime,
+                lastProgressAt
         );
         card.getSubtasks().addAll(subtasks);
         card.getReminders().addAll(reminders);
@@ -209,5 +252,21 @@ public class LearningActionCard {
 
     public String getUrgency() {
         return urgency;
+    }
+
+    public Integer getEstimatedDurationMinutes() {
+        return estimatedDurationMinutes;
+    }
+
+    public Long getPlannedStartTime() {
+        return plannedStartTime;
+    }
+
+    public Long getPlannedEndTime() {
+        return plannedEndTime;
+    }
+
+    public Long getLastProgressAt() {
+        return lastProgressAt;
     }
 }
