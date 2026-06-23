@@ -61,6 +61,7 @@
     <string name="mine_dialog_cancel">取消</string>
     <string name="mine_profile_save_success">个人信息已保存</string>
     <string name="mine_profile_save_error">保存个人信息失败</string>
+    <string name="mine_profile_load_error">加载个人信息失败</string>
     <string name="mine_project_card_title">项目 / Demo 信息</string>
     <string name="mine_capability_title">当前能力</string>
     <string name="mine_capability_notice">通知解析</string>

@@ -2,6 +2,7 @@ package com.example.xiaovtask.ui.task;
 
 import android.graphics.Color;
 import android.text.TextUtils;
+import android.util.Log;
 import android.text.format.DateFormat;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -16,6 +17,7 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.xiaovtask.R;
+import com.example.xiaovtask.constant.AppConstants;
 import com.example.xiaovtask.constant.TaskStatus;
 import com.example.xiaovtask.model.LearningActionCard;
 import com.example.xiaovtask.model.SubTask;
@@ -279,6 +281,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.TaskViewHolder
             holder.materialsText.setText(sb.toString());
             holder.materialsText.setVisibility(View.VISIBLE);
         } catch (Exception e) {
+            Log.e(AppConstants.TAG, "Failed to parse materials JSON", e);
             holder.materialsText.setVisibility(View.GONE);
         }
     }
@@ -298,6 +301,7 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.TaskViewHolder
             holder.confidenceSummary.setText(sb.toString());
             holder.confidenceSummary.setVisibility(View.VISIBLE);
         } catch (Exception e) {
+            Log.e(AppConstants.TAG, "Failed to parse confidence JSON", e);
             holder.confidenceSummary.setVisibility(View.GONE);
         }
     }

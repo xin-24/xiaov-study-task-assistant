@@ -1,8 +1,10 @@
 package com.example.xiaovtask.repository;
 
 import android.database.sqlite.SQLiteDatabase;
+import android.util.Log;
 
 import com.example.xiaovtask.common.AppCallback;
+import com.example.xiaovtask.constant.AppConstants;
 import com.example.xiaovtask.common.AppResult;
 import com.example.xiaovtask.constant.TaskStatus;
 import com.example.xiaovtask.data.local.DBHelper;
@@ -220,8 +222,9 @@ public class SqliteTaskRepository implements TaskRepository {
                                 data.getExternalEventId(),
                                 data.getExternalSource()
                         );
-                    } catch (Exception ignored) {
+                    } catch (Exception e) {
                         // The card is already saved; external id backfill can be retried later.
+                        Log.e(AppConstants.TAG, "Failed to backfill externalEventId for reminder " + reminder.getId(), e);
                     }
                     appExecutors.networkIO(() -> scheduleReminderAtIndex(
                             cardId,

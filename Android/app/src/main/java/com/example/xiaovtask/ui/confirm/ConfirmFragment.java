@@ -3,6 +3,7 @@ package com.example.xiaovtask.ui.confirm;
 import android.app.Fragment;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.util.Log;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -18,6 +19,7 @@ import androidx.lifecycle.Observer;
 
 import com.example.xiaovtask.R;
 import com.example.xiaovtask.common.AppResult;
+import com.example.xiaovtask.constant.AppConstants;
 import com.example.xiaovtask.di.ServiceLocator;
 import com.example.xiaovtask.model.RecognitionResult;
 import com.example.xiaovtask.model.SaveCardResult;
@@ -249,8 +251,8 @@ public class ConfirmFragment extends Fragment {
             setConfidenceTag(subjectConfidenceText, conf.optDouble("subject", 0.7));
             setConfidenceTag(deadlineConfidenceText, conf.optDouble("deadline", 0.7));
             setConfidenceTag(submitEntryConfidenceText, conf.optDouble("submit_entry", 0.5));
-        } catch (Exception ignored) {
-            // 解析失败不展示置信度
+        } catch (Exception e) {
+            Log.e(AppConstants.TAG, "Failed to parse confidence JSON", e);
         }
     }
 

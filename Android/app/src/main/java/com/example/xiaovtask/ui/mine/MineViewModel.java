@@ -1,6 +1,7 @@
 package com.example.xiaovtask.ui.mine;
 
 import android.content.Context;
+import android.util.Log;
 
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
@@ -8,6 +9,7 @@ import androidx.lifecycle.MutableLiveData;
 import com.example.xiaovtask.BuildConfig;
 import com.example.xiaovtask.R;
 import com.example.xiaovtask.common.AppResult;
+import com.example.xiaovtask.constant.AppConstants;
 import com.example.xiaovtask.di.ServiceLocator;
 import com.example.xiaovtask.model.UserProfile;
 import com.example.xiaovtask.repository.UserProfileRepository;
@@ -19,6 +21,7 @@ public class MineViewModel {
     private final MutableLiveData<String> mineInfo = new MutableLiveData<>();
     private final MutableLiveData<UserProfile> profileData = new MutableLiveData<>();
     private final MutableLiveData<String> saveMessage = new MutableLiveData<>();
+    private final MutableLiveData<String> errorMessage = new MutableLiveData<>();
 
     public MineViewModel(Context context) {
         this.appContext = context.getApplicationContext();
@@ -35,6 +38,10 @@ public class MineViewModel {
 
     public LiveData<String> getSaveMessage() {
         return saveMessage;
+    }
+
+    public LiveData<String> getErrorMessage() {
+        return errorMessage;
     }
 
     public void loadInfo() {
@@ -61,8 +68,16 @@ public class MineViewModel {
         userProfileRepository.getProfile(result -> {
             if (result.getStatus() == AppResult.Status.SUCCESS) {
                 profileData.setValue(result.getData());
+            } else if (result.getStatus() == AppResult.Status.EMPTY) {
+                // 尚未填写档案，显示默认空状态
+                profileData.setValue(null);
             } else {
-                // EMPTY 或 ERROR 都表示没有数据，UI 显示默认空状态
+                // 数据库查询失败，提示用户
+                Log.e(AppConstants.TAG, "loadProfile failed", result.getThrowable());
+                String msg = result.getMessage() != null
+                        ? result.getMessage()
+                        : appContext.getString(R.string.mine_profile_load_error);
+                errorMessage.setValue(msg);
                 profileData.setValue(null);
             }
         });

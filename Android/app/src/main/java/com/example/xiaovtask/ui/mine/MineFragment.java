@@ -31,6 +31,7 @@ public class MineFragment extends Fragment {
     private Observer<String> mineObserver;
     private Observer<UserProfile> profileObserver;
     private Observer<String> saveMessageObserver;
+    private Observer<String> errorMessageObserver;
 
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
@@ -61,6 +62,14 @@ public class MineFragment extends Fragment {
             }
         };
         viewModel.getSaveMessage().observeForever(saveMessageObserver);
+
+        // 加载失败提示
+        errorMessageObserver = message -> {
+            if (message != null) {
+                Toast.makeText(getActivity(), message, Toast.LENGTH_SHORT).show();
+            }
+        };
+        viewModel.getErrorMessage().observeForever(errorMessageObserver);
 
         // 编辑按钮
         profileEditBtn.setOnClickListener(v -> showEditDialog());
@@ -217,6 +226,9 @@ public class MineFragment extends Fragment {
             }
             if (saveMessageObserver != null) {
                 viewModel.getSaveMessage().removeObserver(saveMessageObserver);
+            }
+            if (errorMessageObserver != null) {
+                viewModel.getErrorMessage().removeObserver(errorMessageObserver);
             }
         }
         super.onDestroyView();
