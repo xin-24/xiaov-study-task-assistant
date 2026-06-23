@@ -21,8 +21,12 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
 
 public class RemoteAskVService implements AskVService {
     private static final String TAG = "RemoteAskVService";
@@ -218,6 +222,10 @@ public class RemoteAskVService implements AskVService {
         messages.put(new JSONObject()
                 .put("role", "system")
                 .put("content", SYSTEM_PROMPT));
+        // 每次请求即时生成，避免模型把训练知识或历史聊天日期误当作当前时间。
+        messages.put(new JSONObject()
+                .put("role", "system")
+                .put("content", buildCurrentTimeSystemPrompt()));
         if (chatMessages != null) {
             for (ChatMessage chatMessage : chatMessages) {
                 if (!isSupportedRole(chatMessage.getRole())
@@ -235,6 +243,19 @@ public class RemoteAskVService implements AskVService {
                 .put("model", DEFAULT_MODEL)
                 .put("stream", true)
                 .toString();
+    }
+
+    private String buildCurrentTimeSystemPrompt() {
+        SimpleDateFormat formatter = new SimpleDateFormat(
+                "yyyy-MM-dd HH:mm:ss EEEE",
+                Locale.CHINA
+        );
+        formatter.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
+        String now = formatter.format(new Date(System.currentTimeMillis()));
+        return "客户端设备提供的当前 Asia/Shanghai 时间是：" + now + "。"
+                + "这是本次对话唯一可信的实时日期时间来源。"
+                + "当用户询问现在几点、今天几号、星期几或相对时间时，必须直接依据此时间回答，"
+                + "不要说无法获取实时信息。";
     }
 
     private boolean isSupportedRole(String role) {

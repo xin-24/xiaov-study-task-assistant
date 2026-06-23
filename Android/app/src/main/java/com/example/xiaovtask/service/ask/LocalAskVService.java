@@ -7,7 +7,11 @@ import com.example.xiaovtask.model.ChatMessage;
 import com.example.xiaovtask.model.TaskAction;
 import com.example.xiaovtask.util.AppExecutors;
 
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
 
 public class LocalAskVService implements AskVService {
     private final AppExecutors appExecutors;
@@ -49,6 +53,18 @@ public class LocalAskVService implements AskVService {
     }
 
     private String buildAnswer(String question) {
+        if (question != null && (question.contains("几点")
+                || question.contains("时间")
+                || question.contains("几号")
+                || question.contains("日期")
+                || question.contains("星期"))) {
+            SimpleDateFormat formatter = new SimpleDateFormat(
+                    "yyyy年M月d日 HH:mm（EEEE）",
+                    Locale.CHINA
+            );
+            formatter.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
+            return "当前设备时间是 " + formatter.format(new Date(System.currentTimeMillis())) + "。";
+        }
         if (question != null && question.contains("今天")) {
             return "你今天可以先处理截止时间最近的学习任务，完成后再检查材料是否齐全。";
         }
