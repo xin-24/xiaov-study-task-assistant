@@ -30,6 +30,12 @@ public class TaskDao {
         values.put("planned_start_time", card.getPlannedStartTime());
         values.put("planned_end_time", card.getPlannedEndTime());
         values.put("last_progress_at", card.getLastProgressAt());
+        if (TaskStatus.DONE.equals(card.getStatus())) {
+            Long completedAt = card.getCompletedAt();
+            values.put("completed_at", completedAt == null ? card.getUpdatedAt() : completedAt);
+        } else {
+            values.putNull("completed_at");
+        }
         values.put("created_at", card.getCreatedAt());
         values.put("updated_at", card.getUpdatedAt());
         return db.insertOrThrow(DBHelper.TABLE_LEARNING_CARD, null, values);
@@ -78,6 +84,16 @@ public class TaskDao {
         ContentValues values = new ContentValues();
         values.put("status", status);
         values.put("updated_at", updatedAt);
+        if (TaskStatus.DONE.equals(status)) {
+            values.put("completed_at", updatedAt);
+        }
+        return db.update(DBHelper.TABLE_LEARNING_CARD, values, "id=?", new String[]{String.valueOf(cardId)});
+    }
+
+    public int updateLastProgressAt(SQLiteDatabase db, long cardId, long progressAt) {
+        ContentValues values = new ContentValues();
+        values.put("last_progress_at", progressAt);
+        values.put("updated_at", progressAt);
         return db.update(DBHelper.TABLE_LEARNING_CARD, values, "id=?", new String[]{String.valueOf(cardId)});
     }
 
@@ -119,7 +135,8 @@ public class TaskDao {
                 readOptionalInteger(cursor, "estimated_duration_minutes"),
                 readOptionalLong(cursor, "planned_start_time"),
                 readOptionalLong(cursor, "planned_end_time"),
-                readOptionalLong(cursor, "last_progress_at")
+                readOptionalLong(cursor, "last_progress_at"),
+                readOptionalLong(cursor, "completed_at")
         );
     }
 

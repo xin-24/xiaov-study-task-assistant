@@ -6,13 +6,14 @@ import android.database.sqlite.SQLiteOpenHelper;
 
 public class DBHelper extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "xiaov_task.db";
-    private static final int DATABASE_VERSION = 9;
+    private static final int DATABASE_VERSION = 10;
 
     public static final String TABLE_LEARNING_CARD = "learning_card";
     public static final String TABLE_SUB_TASK = "sub_task";
     public static final String TABLE_REMINDER = "reminder";
     public static final String TABLE_CHAT_MESSAGE = "chat_message";
     public static final String TABLE_USER_PROFILE = "user_profile";
+    public static final String TABLE_FOCUS_SESSION = "focus_session";
 
     public DBHelper(Context context) {
         super(context.getApplicationContext(), DATABASE_NAME, null, DATABASE_VERSION);
@@ -25,6 +26,7 @@ public class DBHelper extends SQLiteOpenHelper {
         createReminderTable(db);
         createChatMessageTable(db);
         createUserProfileTable(db);
+        createFocusSessionTable(db);
     }
 
     @Override
@@ -64,6 +66,10 @@ public class DBHelper extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE " + TABLE_LEARNING_CARD
                     + " ADD COLUMN last_progress_at INTEGER");
         }
+        if (oldVersion < 10) {
+            db.execSQL("ALTER TABLE " + TABLE_LEARNING_CARD + " ADD COLUMN completed_at INTEGER");
+            createFocusSessionTable(db);
+        }
     }
 
     private void createLearningCardTable(SQLiteDatabase db) {
@@ -86,6 +92,7 @@ public class DBHelper extends SQLiteOpenHelper {
                 + "planned_start_time INTEGER,"
                 + "planned_end_time INTEGER,"
                 + "last_progress_at INTEGER,"
+                + "completed_at INTEGER,"
                 + "created_at INTEGER NOT NULL,"
                 + "updated_at INTEGER NOT NULL"
                 + ")");
@@ -134,6 +141,23 @@ public class DBHelper extends SQLiteOpenHelper {
                 + "notes TEXT,"
                 + "created_at INTEGER NOT NULL,"
                 + "updated_at INTEGER NOT NULL"
+                + ")");
+    }
+
+    /**
+     * 专注会话独立于界面倒计时保存。暂停字段用于在进程恢复后继续准确计算。
+     */
+    private void createFocusSessionTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_FOCUS_SESSION + " ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                + "card_id INTEGER NOT NULL,"
+                + "start_time INTEGER NOT NULL,"
+                + "end_time INTEGER,"
+                + "planned_minutes INTEGER NOT NULL,"
+                + "actual_minutes INTEGER NOT NULL DEFAULT 0,"
+                + "status TEXT NOT NULL,"
+                + "pause_started_at INTEGER,"
+                + "paused_duration_millis INTEGER NOT NULL DEFAULT 0"
                 + ")");
     }
 }

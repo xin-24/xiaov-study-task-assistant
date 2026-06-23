@@ -4,25 +4,33 @@ import android.content.Context;
 
 import com.example.xiaovtask.data.local.ChatMessageDao;
 import com.example.xiaovtask.data.local.DBHelper;
+import com.example.xiaovtask.data.local.FocusSessionDao;
 import com.example.xiaovtask.data.local.ReminderDao;
 import com.example.xiaovtask.data.local.SubTaskDao;
 import com.example.xiaovtask.data.local.TaskDao;
 import com.example.xiaovtask.data.local.UserProfileDao;
 import com.example.xiaovtask.repository.ChatRepository;
+import com.example.xiaovtask.repository.FocusRepository;
 import com.example.xiaovtask.repository.NoticeRepository;
 import com.example.xiaovtask.repository.ReminderRepository;
 import com.example.xiaovtask.repository.SqliteChatRepository;
+import com.example.xiaovtask.repository.SqliteFocusRepository;
 import com.example.xiaovtask.repository.SqlitePlanningRepository;
 import com.example.xiaovtask.repository.SqliteTaskRepository;
 import com.example.xiaovtask.repository.SqliteReminderRepository;
 import com.example.xiaovtask.repository.SqliteUserProfileRepository;
 import com.example.xiaovtask.repository.PlanningRepository;
+import com.example.xiaovtask.repository.ProactivePromptRepository;
+import com.example.xiaovtask.repository.SqliteProactivePromptRepository;
 import com.example.xiaovtask.repository.TaskRepository;
 import com.example.xiaovtask.repository.UserProfileRepository;
 import com.example.xiaovtask.service.ai.NoticeAnalyzer;
 import com.example.xiaovtask.service.ai.RemoteNoticeAnalyzer;
 import com.example.xiaovtask.service.ask.AskVService;
 import com.example.xiaovtask.service.ask.RemoteAskVService;
+import com.example.xiaovtask.service.ask.DefaultProactiveMessageGenerator;
+import com.example.xiaovtask.service.ask.ProactiveMessageGenerator;
+import com.example.xiaovtask.service.focus.FocusTimerManager;
 import com.example.xiaovtask.service.planning.PlanningAdvisor;
 import com.example.xiaovtask.service.planning.LocalPlanManager;
 import com.example.xiaovtask.service.planning.PlanManager;
@@ -33,6 +41,8 @@ import com.example.xiaovtask.util.AppExecutors;
 import com.example.xiaovtask.util.TaskRiskCalculator;
 import com.example.xiaovtask.util.ConflictDetector;
 import com.example.xiaovtask.util.TimeSlotFinder;
+import com.example.xiaovtask.util.TaskPressureCalculator;
+import com.example.xiaovtask.util.FocusDurationCalculator;
 
 public final class ServiceLocator {
     private static Context appContext;
@@ -41,10 +51,13 @@ public final class ServiceLocator {
     private static TaskDao taskDao;
     private static SubTaskDao subTaskDao;
     private static ReminderDao reminderDao;
+    private static FocusSessionDao focusSessionDao;
     private static ChatMessageDao chatMessageDao;
     private static UserProfileDao userProfileDao;
     private static TaskRepository taskRepository;
+    private static FocusRepository focusRepository;
     private static PlanningRepository planningRepository;
+    private static ProactivePromptRepository proactivePromptRepository;
     private static ReminderRepository reminderRepository;
     private static ChatRepository chatRepository;
     private static UserProfileRepository userProfileRepository;
@@ -54,6 +67,8 @@ public final class ServiceLocator {
     private static AskVService askVService;
     private static PlanningAdvisor planningAdvisor;
     private static PlanManager planManager;
+    private static ProactiveMessageGenerator proactiveMessageGenerator;
+    private static FocusTimerManager focusTimerManager;
     private static boolean initialized;
 
     private ServiceLocator() {
@@ -88,8 +103,10 @@ public final class ServiceLocator {
                     provideTaskDao(),
                     provideSubTaskDao(),
                     provideReminderDao(),
+                    provideFocusSessionDao(),
                     provideReminderScheduler(),
-                    provideAppExecutors()
+                    provideAppExecutors(),
+                    new FocusDurationCalculator()
             );
         }
         return taskRepository;
@@ -101,6 +118,28 @@ public final class ServiceLocator {
             noticeRepository = new NoticeRepository(provideNoticeAnalyzer());
         }
         return noticeRepository;
+    }
+
+    public static synchronized FocusRepository provideFocusRepository() {
+        ensureInitialized();
+        if (focusRepository == null) {
+            focusRepository = new SqliteFocusRepository(
+                    provideDBHelper(),
+                    provideFocusSessionDao(),
+                    provideTaskDao(),
+                    provideAppExecutors(),
+                    new FocusDurationCalculator()
+            );
+        }
+        return focusRepository;
+    }
+
+    public static synchronized FocusTimerManager provideFocusTimerManager() {
+        ensureInitialized();
+        if (focusTimerManager == null) {
+            focusTimerManager = new FocusTimerManager();
+        }
+        return focusTimerManager;
     }
 
     public static synchronized PlanningRepository providePlanningRepository() {
@@ -116,6 +155,19 @@ public final class ServiceLocator {
             );
         }
         return planningRepository;
+    }
+
+    public static synchronized ProactivePromptRepository provideProactivePromptRepository() {
+        ensureInitialized();
+        if (proactivePromptRepository == null) {
+            proactivePromptRepository = new SqliteProactivePromptRepository(
+                    provideDBHelper(),
+                    provideTaskDao(),
+                    provideProactiveMessageGenerator(),
+                    provideAppExecutors()
+            );
+        }
+        return proactivePromptRepository;
     }
 
     public static synchronized ReminderScheduler provideReminderScheduler() {
@@ -160,6 +212,16 @@ public final class ServiceLocator {
             planManager = new LocalPlanManager(new TimeSlotFinder(), new ConflictDetector());
         }
         return planManager;
+    }
+
+    public static synchronized ProactiveMessageGenerator provideProactiveMessageGenerator() {
+        ensureInitialized();
+        if (proactiveMessageGenerator == null) {
+            proactiveMessageGenerator = new DefaultProactiveMessageGenerator(
+                    new TaskPressureCalculator()
+            );
+        }
+        return proactiveMessageGenerator;
     }
 
     public static synchronized ChatRepository provideChatRepository() {
@@ -216,6 +278,13 @@ public final class ServiceLocator {
             reminderDao = new ReminderDao();
         }
         return reminderDao;
+    }
+
+    private static synchronized FocusSessionDao provideFocusSessionDao() {
+        if (focusSessionDao == null) {
+            focusSessionDao = new FocusSessionDao();
+        }
+        return focusSessionDao;
     }
 
     private static synchronized ChatMessageDao provideChatMessageDao() {

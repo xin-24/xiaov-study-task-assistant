@@ -14,6 +14,8 @@ public interface TaskRepository {
 
     void startLearningCard(long cardId, AppCallback<DeleteCardResult> callback);
 
+    void completeLearningCard(long cardId, AppCallback<DeleteCardResult> callback);
+
     void deleteLearningCard(long cardId, AppCallback<DeleteCardResult> callback);
 
     void cancelLearningCard(long cardId, AppCallback<DeleteCardResult> callback);

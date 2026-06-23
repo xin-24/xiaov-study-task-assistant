@@ -8,8 +8,10 @@ import com.example.xiaovtask.constant.TaskStatus;
 import com.example.xiaovtask.model.ChatMessage;
 import com.example.xiaovtask.model.DeleteCardResult;
 import com.example.xiaovtask.model.LearningActionCard;
+import com.example.xiaovtask.model.ProactivePrompt;
 import com.example.xiaovtask.model.TaskAction;
 import com.example.xiaovtask.repository.ChatRepository;
+import com.example.xiaovtask.repository.ProactivePromptRepository;
 import com.example.xiaovtask.repository.TaskRepository;
 import com.example.xiaovtask.service.ask.AskVService;
 
@@ -19,14 +21,22 @@ public class AskVViewModel {
     private final ChatRepository chatRepository;
     private final TaskRepository taskRepository;
     private final AskVService askVService;
+    private final ProactivePromptRepository proactivePromptRepository;
     private final MutableLiveData<AppResult<List<ChatMessage>>> messageResult = new MutableLiveData<>();
     private final MutableLiveData<TaskAction> actionResult = new MutableLiveData<>();
     private final MutableLiveData<String> taskOperationResult = new MutableLiveData<>();
+    private final MutableLiveData<AppResult<ProactivePrompt>> proactivePromptResult = new MutableLiveData<>();
 
-    public AskVViewModel(ChatRepository chatRepository, TaskRepository taskRepository, AskVService askVService) {
+    public AskVViewModel(
+            ChatRepository chatRepository,
+            TaskRepository taskRepository,
+            AskVService askVService,
+            ProactivePromptRepository proactivePromptRepository
+    ) {
         this.chatRepository = chatRepository;
         this.taskRepository = taskRepository;
         this.askVService = askVService;
+        this.proactivePromptRepository = proactivePromptRepository;
     }
 
     public LiveData<AppResult<List<ChatMessage>>> getMessageResult() {
@@ -41,8 +51,17 @@ public class AskVViewModel {
         return taskOperationResult;
     }
 
+    public LiveData<AppResult<ProactivePrompt>> getProactivePromptResult() {
+        return proactivePromptResult;
+    }
+
     public void loadMessages() {
         chatRepository.getMessages(messageResult::setValue);
+    }
+
+    /** 仅展示临时关怀提示，不写入聊天记录。 */
+    public void loadProactivePrompt() {
+        proactivePromptRepository.getProactivePrompt(proactivePromptResult::setValue);
     }
 
     public void ask(String question) {
@@ -89,17 +108,23 @@ public class AskVViewModel {
     private void executeAction(LearningActionCard task, TaskAction action) {
         switch (action.getAction()) {
             case "complete":
-                taskRepository.startLearningCard(task.getId(), r -> {
+                taskRepository.completeLearningCard(task.getId(), r -> {
+                    if (r.getStatus() == AppResult.Status.LOADING) {
+                        return;
+                    }
                     if (r.getStatus() == AppResult.Status.SUCCESS) {
                         taskOperationResult.postValue("已将「" + task.getTitle() + "」标记为完成");
                         loadMessages();
                     } else {
-                        taskOperationResult.postValue("操作失败：" + r.getMessage());
+                        taskOperationResult.postValue("TASK_COMPLETE_FAILED");
                     }
                 });
                 break;
             case "start":
                 taskRepository.startLearningCard(task.getId(), r -> {
+                    if (r.getStatus() == AppResult.Status.LOADING) {
+                        return;
+                    }
                     if (r.getStatus() == AppResult.Status.SUCCESS) {
                         taskOperationResult.postValue("已开始「" + task.getTitle() + "」");
                         loadMessages();
@@ -110,6 +135,9 @@ public class AskVViewModel {
                 break;
             case "cancel":
                 taskRepository.cancelLearningCard(task.getId(), r -> {
+                    if (r.getStatus() == AppResult.Status.LOADING) {
+                        return;
+                    }
                     if (r.getStatus() == AppResult.Status.SUCCESS) {
                         taskOperationResult.postValue("已取消「" + task.getTitle() + "」");
                         loadMessages();
@@ -120,6 +148,9 @@ public class AskVViewModel {
                 break;
             case "delete":
                 taskRepository.deleteLearningCard(task.getId(), r -> {
+                    if (r.getStatus() == AppResult.Status.LOADING) {
+                        return;
+                    }
                     if (r.getStatus() == AppResult.Status.SUCCESS) {
                         taskOperationResult.postValue("已删除「" + task.getTitle() + "」");
                         loadMessages();

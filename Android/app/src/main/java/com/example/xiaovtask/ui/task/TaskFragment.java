@@ -1,12 +1,15 @@
 package com.example.xiaovtask.ui.task;
 
+import android.app.AlertDialog;
 import android.app.Fragment;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -17,9 +20,12 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.xiaovtask.R;
 import com.example.xiaovtask.common.AppResult;
+import com.example.xiaovtask.constant.FocusSessionStatus;
 import com.example.xiaovtask.constant.TaskStatus;
 import com.example.xiaovtask.di.ServiceLocator;
 import com.example.xiaovtask.model.DeleteCardResult;
+import com.example.xiaovtask.model.FocusSession;
+import com.example.xiaovtask.model.FocusTimerState;
 import com.example.xiaovtask.model.LearningActionCard;
 import com.example.xiaovtask.model.SubTask;
 import com.example.xiaovtask.ui.main.MainActivity;
@@ -40,6 +46,11 @@ public class TaskFragment extends Fragment {
     private TaskViewModel taskViewModel;
     private Observer<AppResult<List<LearningActionCard>>> taskObserver;
     private Observer<AppResult<DeleteCardResult>> actionObserver;
+    private Observer<AppResult<FocusSession>> focusObserver;
+    private Observer<FocusTimerState> focusTimerObserver;
+    private AlertDialog focusDialog;
+    private TextView focusTimeText;
+    private FocusTimerState currentFocusTimerState;
 
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
@@ -49,6 +60,7 @@ public class TaskFragment extends Fragment {
         setupViewModel();
         setupStatusTabs();
         taskViewModel.loadTasks();
+        taskViewModel.restoreActiveFocusSession();
         return view;
     }
 
@@ -60,6 +72,14 @@ public class TaskFragment extends Fragment {
         if (taskViewModel != null && actionObserver != null) {
             taskViewModel.getActionResult().removeObserver(actionObserver);
         }
+        if (taskViewModel != null && focusObserver != null) {
+            taskViewModel.getFocusResult().removeObserver(focusObserver);
+        }
+        if (taskViewModel != null && focusTimerObserver != null) {
+            taskViewModel.getFocusTimerState().removeObserver(focusTimerObserver);
+            taskViewModel.detachFocusTimer();
+        }
+        dismissFocusDialog();
         super.onDestroyView();
     }
 
@@ -93,6 +113,16 @@ public class TaskFragment extends Fragment {
             }
 
             @Override
+            public void onCompleteTask(LearningActionCard task) {
+                taskViewModel.completeTask(task.getId());
+            }
+
+            @Override
+            public void onFocusTask(LearningActionCard task) {
+                taskViewModel.startFocusSession(task.getId());
+            }
+
+            @Override
             public void onToggleSubtask(LearningActionCard task, SubTask subTask) {
                 boolean newChecked = !TaskStatus.DONE.equals(subTask.getStatus());
                 taskViewModel.toggleSubtask(subTask.getId(), newChecked);
@@ -108,11 +138,19 @@ public class TaskFragment extends Fragment {
     }
 
     private void setupViewModel() {
-        taskViewModel = new TaskViewModel(ServiceLocator.provideTaskRepository());
+        taskViewModel = new TaskViewModel(
+                ServiceLocator.provideTaskRepository(),
+                ServiceLocator.provideFocusRepository(),
+                ServiceLocator.provideFocusTimerManager()
+        );
         taskObserver = this::renderTaskResult;
         actionObserver = this::renderActionResult;
+        focusObserver = this::renderFocusResult;
+        focusTimerObserver = this::renderFocusTimer;
         taskViewModel.getTaskResult().observeForever(taskObserver);
         taskViewModel.getActionResult().observeForever(actionObserver);
+        taskViewModel.getFocusResult().observeForever(focusObserver);
+        taskViewModel.getFocusTimerState().observeForever(focusTimerObserver);
     }
 
     private void setupStatusTabs() {
@@ -184,7 +222,122 @@ public class TaskFragment extends Fragment {
 
     private void renderActionResult(AppResult<DeleteCardResult> result) {
         if (result.getStatus() == AppResult.Status.SUCCESS && result.getData() != null) {
-            Toast.makeText(getActivity(), result.getData().getMessage(), Toast.LENGTH_SHORT).show();
+            Toast.makeText(getActivity(), getActionMessage(result.getData()), Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private String getActionMessage(DeleteCardResult actionResult) {
+        if ("TASK_COMPLETED".equals(actionResult.getMessage())) {
+            return getString(actionResult.isReminderCancelled()
+                    ? R.string.task_completed
+                    : R.string.task_completed_reminder_cancel_failed);
+        }
+        return actionResult.getMessage();
+    }
+
+    private void renderFocusResult(AppResult<FocusSession> result) {
+        if (result.getStatus() == AppResult.Status.ERROR) {
+            Toast.makeText(getActivity(), getFocusErrorMessage(result.getMessage()), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (result.getStatus() != AppResult.Status.SUCCESS || result.getData() == null) {
+            return;
+        }
+        FocusSession session = result.getData();
+        if (FocusSessionStatus.COMPLETED.equals(session.getStatus())) {
+            Toast.makeText(getActivity(), R.string.focus_completed, Toast.LENGTH_SHORT).show();
+        } else if (FocusSessionStatus.CANCELED.equals(session.getStatus())) {
+            Toast.makeText(getActivity(), R.string.focus_canceled, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private String getFocusErrorMessage(String errorCode) {
+        if ("FOCUS_ALREADY_ACTIVE".equals(errorCode)) {
+            return getString(R.string.focus_already_active);
+        }
+        if ("FOCUS_TASK_UNAVAILABLE".equals(errorCode)) {
+            return getString(R.string.focus_task_unavailable);
+        }
+        return getString(R.string.focus_error);
+    }
+
+    private void renderFocusTimer(FocusTimerState state) {
+        currentFocusTimerState = state;
+        if (state == null) {
+            dismissFocusDialog();
+            return;
+        }
+        showFocusDialogIfNeeded();
+        updateFocusDialog(state);
+    }
+
+    private void showFocusDialogIfNeeded() {
+        if (focusDialog != null || getActivity() == null) {
+            return;
+        }
+        LinearLayout content = new LinearLayout(getActivity());
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setGravity(Gravity.CENTER);
+        int padding = (int) (24 * getResources().getDisplayMetrics().density);
+        content.setPadding(padding, padding, padding, padding);
+        focusTimeText = new TextView(getActivity());
+        focusTimeText.setGravity(Gravity.CENTER);
+        focusTimeText.setTextColor(getActivity().getColor(R.color.primary));
+        focusTimeText.setTextSize(34);
+        focusTimeText.setTypeface(null, Typeface.BOLD);
+        content.addView(focusTimeText, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        focusDialog = new AlertDialog.Builder(getActivity())
+                .setTitle(R.string.focus_dialog_title)
+                .setView(content)
+                .setNeutralButton(R.string.focus_pause, null)
+                .setPositiveButton(R.string.focus_complete, null)
+                .setNegativeButton(R.string.focus_end, null)
+                .create();
+        focusDialog.setCanceledOnTouchOutside(false);
+        focusDialog.setCancelable(false);
+        focusDialog.setOnShowListener(dialog -> {
+            focusDialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+                    .setOnClickListener(view -> toggleFocusPauseState());
+            focusDialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                    .setOnClickListener(view -> taskViewModel.finishFocusSession(true));
+            focusDialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+                    .setOnClickListener(view -> taskViewModel.finishFocusSession(false));
+        });
+        focusDialog.show();
+    }
+
+    private void updateFocusDialog(FocusTimerState state) {
+        if (focusDialog == null || focusTimeText == null) {
+            return;
+        }
+        long minutes = state.getRemainingSeconds() / 60L;
+        long seconds = state.getRemainingSeconds() % 60L;
+        focusTimeText.setText(getString(R.string.focus_dialog_time_format, minutes, seconds));
+        focusDialog.getButton(AlertDialog.BUTTON_NEUTRAL).setText(
+                state.isPaused() ? R.string.focus_resume : R.string.focus_pause
+        );
+    }
+
+    private void toggleFocusPauseState() {
+        if (currentFocusTimerState == null) {
+            return;
+        }
+        if (currentFocusTimerState.isPaused()) {
+            taskViewModel.resumeFocusSession();
+        } else {
+            taskViewModel.pauseFocusSession();
+        }
+    }
+
+    private void dismissFocusDialog() {
+        if (focusDialog != null) {
+            focusDialog.dismiss();
+        }
+        focusDialog = null;
+        focusTimeText = null;
     }
 }

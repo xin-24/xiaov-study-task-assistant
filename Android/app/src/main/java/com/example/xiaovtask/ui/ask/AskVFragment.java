@@ -8,6 +8,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -20,7 +21,9 @@ import com.example.xiaovtask.R;
 import com.example.xiaovtask.common.AppResult;
 import com.example.xiaovtask.di.ServiceLocator;
 import com.example.xiaovtask.model.ChatMessage;
+import com.example.xiaovtask.model.ProactivePrompt;
 import com.example.xiaovtask.model.TaskAction;
+import com.example.xiaovtask.util.ProactivePromptTextFormatter;
 
 import java.util.List;
 
@@ -32,11 +35,14 @@ public class AskVFragment extends Fragment {
     private ProgressBar progressBar;
     private Button sendButton;
     private Button clearButton;
+    private LinearLayout proactivePromptBlock;
+    private TextView proactivePromptText;
     private ChatMessageAdapter messageAdapter;
     private AskVViewModel viewModel;
     private Observer<AppResult<List<ChatMessage>>> messageObserver;
     private Observer<TaskAction> actionObserver;
     private Observer<String> taskOperationObserver;
+    private Observer<AppResult<ProactivePrompt>> proactivePromptObserver;
 
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
@@ -47,6 +53,7 @@ public class AskVFragment extends Fragment {
         sendButton.setOnClickListener(button -> sendQuestion());
         clearButton.setOnClickListener(button -> showClearDialog());
         viewModel.loadMessages();
+        viewModel.loadProactivePrompt();
         return view;
     }
 
@@ -61,6 +68,9 @@ public class AskVFragment extends Fragment {
         if (viewModel != null && taskOperationObserver != null) {
             viewModel.getTaskOperationResult().removeObserver(taskOperationObserver);
         }
+        if (viewModel != null && proactivePromptObserver != null) {
+            viewModel.getProactivePromptResult().removeObserver(proactivePromptObserver);
+        }
         super.onDestroyView();
     }
 
@@ -71,6 +81,8 @@ public class AskVFragment extends Fragment {
         progressBar = view.findViewById(R.id.askProgressBar);
         sendButton = view.findViewById(R.id.askSendButton);
         clearButton = view.findViewById(R.id.askClearButton);
+        proactivePromptBlock = view.findViewById(R.id.askProactivePromptBlock);
+        proactivePromptText = view.findViewById(R.id.askProactivePromptText);
     }
 
     private void setupMessages() {
@@ -85,7 +97,8 @@ public class AskVFragment extends Fragment {
         viewModel = new AskVViewModel(
                 ServiceLocator.provideChatRepository(),
                 ServiceLocator.provideTaskRepository(),
-                ServiceLocator.provideAskVService()
+                ServiceLocator.provideAskVService(),
+                ServiceLocator.provideProactivePromptRepository()
         );
         messageObserver = this::renderMessages;
         viewModel.getMessageResult().observeForever(messageObserver);
@@ -93,6 +106,8 @@ public class AskVFragment extends Fragment {
         viewModel.getActionResult().observeForever(actionObserver);
         taskOperationObserver = this::showTaskOperationResult;
         viewModel.getTaskOperationResult().observeForever(taskOperationObserver);
+        proactivePromptObserver = this::renderProactivePrompt;
+        viewModel.getProactivePromptResult().observeForever(proactivePromptObserver);
     }
 
     private void sendQuestion() {
@@ -201,7 +216,25 @@ public class AskVFragment extends Fragment {
 
     private void showTaskOperationResult(String message) {
         if (message != null && !message.isEmpty()) {
+            if ("TASK_COMPLETE_FAILED".equals(message)) {
+                message = getString(R.string.ask_task_complete_error);
+            }
             Toast.makeText(getActivity(), message, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void renderProactivePrompt(AppResult<ProactivePrompt> result) {
+        if (result.getStatus() == AppResult.Status.LOADING) {
+            return;
+        }
+        if (result.getStatus() == AppResult.Status.SUCCESS && result.getData() != null) {
+            proactivePromptBlock.setVisibility(View.VISIBLE);
+            proactivePromptText.setText(ProactivePromptTextFormatter.format(getActivity(), result.getData()));
+            return;
+        }
+        proactivePromptBlock.setVisibility(View.GONE);
+        if (result.getStatus() == AppResult.Status.ERROR && getActivity() != null) {
+            Toast.makeText(getActivity(), R.string.ask_proactive_load_error, Toast.LENGTH_SHORT).show();
         }
     }
 

@@ -30,6 +30,8 @@ public class LearningActionCard {
     private final Long plannedEndTime;
     /** 最近一次有真实进展的时间，供后续专注和回顾功能使用。 */
     private final Long lastProgressAt;
+    /** 任务实际完成时间；只在状态进入 DONE 时写入。 */
+    private final Long completedAt;
     private final List<SubTask> subtasks;
     private final List<Reminder> reminders;
 
@@ -130,6 +132,36 @@ public class LearningActionCard {
             Long plannedEndTime,
             Long lastProgressAt
     ) {
+        this(id, title, course, latestStartTime, deadline, status, sourceType, evidenceText,
+                aiInference, submitEntry, clarificationNotes, confidenceJson, materialsJson, urgency,
+                createdAt, updatedAt, estimatedDurationMinutes, plannedStartTime, plannedEndTime,
+                lastProgressAt, null);
+    }
+
+    /** 全字段构造函数，包含执行计划和真实完成时间。 */
+    public LearningActionCard(
+            long id,
+            String title,
+            String course,
+            long latestStartTime,
+            long deadline,
+            String status,
+            String sourceType,
+            String evidenceText,
+            String aiInference,
+            String submitEntry,
+            String clarificationNotes,
+            String confidenceJson,
+            String materialsJson,
+            String urgency,
+            long createdAt,
+            long updatedAt,
+            Integer estimatedDurationMinutes,
+            Long plannedStartTime,
+            Long plannedEndTime,
+            Long lastProgressAt,
+            Long completedAt
+    ) {
         this.id = id;
         this.title = title;
         this.course = course;
@@ -148,6 +180,7 @@ public class LearningActionCard {
         this.plannedStartTime = plannedStartTime;
         this.plannedEndTime = plannedEndTime;
         this.lastProgressAt = lastProgressAt;
+        this.completedAt = completedAt;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
         this.subtasks = new ArrayList<>();
@@ -175,7 +208,8 @@ public class LearningActionCard {
                 estimatedDurationMinutes,
                 plannedStartTime,
                 plannedEndTime,
-                lastProgressAt
+                lastProgressAt,
+                completedAt
         );
         card.getSubtasks().addAll(subtasks);
         card.getReminders().addAll(reminders);
@@ -268,5 +302,9 @@ public class LearningActionCard {
 
     public Long getLastProgressAt() {
         return lastProgressAt;
+    }
+
+    public Long getCompletedAt() {
+        return completedAt;
     }
 }

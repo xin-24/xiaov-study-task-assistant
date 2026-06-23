@@ -39,6 +39,10 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.TaskViewHolder
 
         void onCancelTask(LearningActionCard task);
 
+        void onCompleteTask(LearningActionCard task);
+
+        void onFocusTask(LearningActionCard task);
+
         void onToggleSubtask(LearningActionCard task, SubTask subTask);
     }
 
@@ -90,10 +94,17 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.TaskViewHolder
         boolean canCancel = !TaskStatus.CANCELED.equals(status)
                 && !TaskStatus.DONE.equals(status)
                 && !TaskStatus.ENDED.equals(status);
+        boolean canFocus = TaskStatus.DOING.equals(status);
+        boolean canComplete = TaskStatus.TODO.equals(status) || TaskStatus.DOING.equals(status);
+        holder.startButton.setVisibility(canStart ? View.VISIBLE : View.GONE);
         holder.startButton.setEnabled(canStart);
         holder.startButton.setAlpha(canStart ? 1.0f : 0.45f);
         holder.cancelButton.setEnabled(canCancel);
         holder.cancelButton.setAlpha(canCancel ? 1.0f : 0.45f);
+        holder.focusButton.setVisibility(canFocus ? View.VISIBLE : View.GONE);
+        holder.focusButton.setEnabled(canFocus);
+        holder.completeButton.setVisibility(canComplete ? View.VISIBLE : View.GONE);
+        holder.completeButton.setEnabled(canComplete);
         holder.startButton.setOnClickListener(view -> {
             if (onTaskActionListener != null) {
                 onTaskActionListener.onStartTask(task);
@@ -107,6 +118,16 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.TaskViewHolder
         holder.cancelButton.setOnClickListener(view -> {
             if (onTaskActionListener != null) {
                 onTaskActionListener.onCancelTask(task);
+            }
+        });
+        holder.focusButton.setOnClickListener(view -> {
+            if (onTaskActionListener != null) {
+                onTaskActionListener.onFocusTask(task);
+            }
+        });
+        holder.completeButton.setOnClickListener(view -> {
+            if (onTaskActionListener != null) {
+                onTaskActionListener.onCompleteTask(task);
             }
         });
     }
@@ -335,6 +356,8 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.TaskViewHolder
         private final TextView materialsText;
         private final TextView confidenceSummary;
         private final Button startButton;
+        private final Button focusButton;
+        private final Button completeButton;
         private final Button cancelButton;
         private final Button deleteButton;
 
@@ -359,6 +382,8 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.TaskViewHolder
             materialsText = itemView.findViewById(R.id.taskMaterialsText);
             confidenceSummary = itemView.findViewById(R.id.taskConfidenceSummary);
             startButton = itemView.findViewById(R.id.taskStartButton);
+            focusButton = itemView.findViewById(R.id.taskFocusButton);
+            completeButton = itemView.findViewById(R.id.taskCompleteButton);
             cancelButton = itemView.findViewById(R.id.taskCancelButton);
             deleteButton = itemView.findViewById(R.id.taskDeleteButton);
         }

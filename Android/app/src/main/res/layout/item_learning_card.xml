@@ -223,7 +223,7 @@
 
         <Button
             android:id="@+id/taskStartButton"
-            android:layout_width="70dp"
+            android:layout_width="60dp"
             android:layout_height="38dp"
             android:background="@drawable/bg_primary_button"
             android:minWidth="0dp"
@@ -233,10 +233,36 @@
             android:textSize="13sp" />
 
         <Button
-            android:id="@+id/taskCancelButton"
-            android:layout_width="70dp"
+            android:id="@+id/taskFocusButton"
+            android:layout_width="86dp"
             android:layout_height="38dp"
             android:layout_marginStart="8dp"
+            android:background="@drawable/bg_primary_button"
+            android:minWidth="0dp"
+            android:text="@string/task_focus_button"
+            android:textAllCaps="false"
+            android:textColor="@android:color/white"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/taskCompleteButton"
+            android:layout_width="60dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_primary_button"
+            android:minWidth="0dp"
+            android:text="@string/complete_task"
+            android:textAllCaps="false"
+            android:textColor="@android:color/white"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/taskCancelButton"
+            android:layout_width="60dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="6dp"
             android:background="@drawable/bg_secondary_button"
             android:minWidth="0dp"
             android:text="@string/cancel_task"
@@ -246,9 +272,9 @@
 
         <Button
             android:id="@+id/taskDeleteButton"
-            android:layout_width="70dp"
+            android:layout_width="60dp"
             android:layout_height="38dp"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="6dp"
             android:background="@drawable/bg_danger_button"
             android:minWidth="0dp"
             android:text="@string/delete_task"

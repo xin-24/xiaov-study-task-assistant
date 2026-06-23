@@ -6,13 +6,16 @@ import android.util.Log;
 import com.example.xiaovtask.common.AppCallback;
 import com.example.xiaovtask.constant.AppConstants;
 import com.example.xiaovtask.common.AppResult;
+import com.example.xiaovtask.constant.FocusSessionStatus;
 import com.example.xiaovtask.constant.TaskStatus;
 import com.example.xiaovtask.data.local.DBHelper;
+import com.example.xiaovtask.data.local.FocusSessionDao;
 import com.example.xiaovtask.data.local.ReminderDao;
 import com.example.xiaovtask.data.local.SubTaskDao;
 import com.example.xiaovtask.data.local.TaskDao;
 import com.example.xiaovtask.model.AvailabilityResult;
 import com.example.xiaovtask.model.DeleteCardResult;
+import com.example.xiaovtask.model.FocusSession;
 import com.example.xiaovtask.model.LearningActionCard;
 import com.example.xiaovtask.model.Reminder;
 import com.example.xiaovtask.model.SaveCardResult;
@@ -20,6 +23,7 @@ import com.example.xiaovtask.model.ScheduleResult;
 import com.example.xiaovtask.model.SubTask;
 import com.example.xiaovtask.service.reminder.ReminderScheduler;
 import com.example.xiaovtask.util.AppExecutors;
+import com.example.xiaovtask.util.FocusDurationCalculator;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -29,23 +33,29 @@ public class SqliteTaskRepository implements TaskRepository {
     private final TaskDao taskDao;
     private final SubTaskDao subTaskDao;
     private final ReminderDao reminderDao;
+    private final FocusSessionDao focusSessionDao;
     private final ReminderScheduler reminderScheduler;
     private final AppExecutors appExecutors;
+    private final FocusDurationCalculator focusDurationCalculator;
 
     public SqliteTaskRepository(
             DBHelper dbHelper,
             TaskDao taskDao,
             SubTaskDao subTaskDao,
             ReminderDao reminderDao,
+            FocusSessionDao focusSessionDao,
             ReminderScheduler reminderScheduler,
-            AppExecutors appExecutors
+            AppExecutors appExecutors,
+            FocusDurationCalculator focusDurationCalculator
     ) {
         this.dbHelper = dbHelper;
         this.taskDao = taskDao;
         this.subTaskDao = subTaskDao;
         this.reminderDao = reminderDao;
+        this.focusSessionDao = focusSessionDao;
         this.reminderScheduler = reminderScheduler;
         this.appExecutors = appExecutors;
+        this.focusDurationCalculator = focusDurationCalculator;
     }
 
     @Override
@@ -136,6 +146,12 @@ public class SqliteTaskRepository implements TaskRepository {
     public void startLearningCard(long cardId, AppCallback<DeleteCardResult> callback) {
         appExecutors.mainThread(() -> callback.onResult(AppResult.loading()));
         appExecutors.diskIO(() -> startLearningCardInTransaction(cardId, callback));
+    }
+
+    @Override
+    public void completeLearningCard(long cardId, AppCallback<DeleteCardResult> callback) {
+        appExecutors.mainThread(() -> callback.onResult(AppResult.loading()));
+        appExecutors.diskIO(() -> completeLearningCardInTransaction(cardId, callback));
     }
 
     @Override
@@ -268,6 +284,45 @@ public class SqliteTaskRepository implements TaskRepository {
         }
     }
 
+    private void completeLearningCardInTransaction(long cardId, AppCallback<DeleteCardResult> callback) {
+        SQLiteDatabase db = null;
+        boolean transactionStarted = false;
+        List<Reminder> reminders;
+        try {
+            db = dbHelper.getWritableDatabase();
+            reminders = reminderDao.getRemindersByCardId(db, cardId);
+            db.beginTransaction();
+            transactionStarted = true;
+            LearningActionCard card = taskDao.getCardById(db, cardId);
+            if (card == null) {
+                appExecutors.mainThread(() -> callback.onResult(AppResult.empty("TASK_NOT_FOUND")));
+                return;
+            }
+            long now = System.currentTimeMillis();
+            taskDao.updateStatus(db, cardId, TaskStatus.DONE, now);
+            finishActiveFocusSession(db, cardId, now);
+            db.setTransactionSuccessful();
+        } catch (Exception exception) {
+            appExecutors.mainThread(() -> callback.onResult(
+                    AppResult.error("TASK_COMPLETE_FAILED", exception)
+            ));
+            return;
+        } finally {
+            if (db != null && transactionStarted) {
+                try {
+                    db.endTransaction();
+                } catch (Exception ignored) {
+                    // Preserve the original transaction result.
+                }
+            }
+        }
+        appExecutors.networkIO(() -> reminderScheduler.cancelReminders(reminders, result -> {
+            boolean cancelled = result.getStatus() == AppResult.Status.SUCCESS && Boolean.TRUE.equals(result.getData());
+            DeleteCardResult completeResult = new DeleteCardResult(cardId, cancelled, "TASK_COMPLETED");
+            appExecutors.mainThread(() -> callback.onResult(AppResult.success(completeResult)));
+        }));
+    }
+
     private void deleteLearningCardInTransaction(long cardId, AppCallback<DeleteCardResult> callback) {
         SQLiteDatabase db = null;
         boolean transactionStarted = false;
@@ -279,6 +334,7 @@ public class SqliteTaskRepository implements TaskRepository {
             transactionStarted = true;
             subTaskDao.deleteSubTasksByCardId(db, cardId);
             reminderDao.deleteRemindersByCardId(db, cardId);
+            focusSessionDao.deleteSessionsByCardId(db, cardId);
             taskDao.deleteCardById(db, cardId);
             db.setTransactionSuccessful();
         } catch (Exception exception) {
@@ -312,7 +368,9 @@ public class SqliteTaskRepository implements TaskRepository {
             reminders = reminderDao.getRemindersByCardId(db, cardId);
             db.beginTransaction();
             transactionStarted = true;
-            taskDao.updateStatus(db, cardId, TaskStatus.CANCELED, System.currentTimeMillis());
+            long now = System.currentTimeMillis();
+            taskDao.updateStatus(db, cardId, TaskStatus.CANCELED, now);
+            finishActiveFocusSession(db, cardId, now);
             db.setTransactionSuccessful();
         } catch (Exception exception) {
             appExecutors.mainThread(() -> callback.onResult(
@@ -349,5 +407,31 @@ public class SqliteTaskRepository implements TaskRepository {
                 ));
             }
         });
+    }
+
+    private void finishActiveFocusSession(
+            SQLiteDatabase db,
+            long cardId,
+            long endTime
+    ) {
+        FocusSession activeSession = focusSessionDao.getActiveSessionByCardId(db, cardId);
+        if (activeSession == null) {
+            return;
+        }
+        long pausedDuration = focusDurationCalculator.calculatePausedDuration(activeSession, endTime);
+        int actualMinutes = focusDurationCalculator.calculateActualMinutes(
+                activeSession,
+                endTime,
+                pausedDuration
+        );
+        focusSessionDao.finishSession(
+                db,
+                activeSession.getId(),
+                endTime,
+                actualMinutes,
+                FocusSessionStatus.CANCELED,
+                pausedDuration
+        );
+        taskDao.updateLastProgressAt(db, cardId, endTime);
     }
 }
