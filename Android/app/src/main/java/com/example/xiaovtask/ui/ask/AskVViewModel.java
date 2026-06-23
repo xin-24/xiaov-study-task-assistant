@@ -55,7 +55,9 @@ public class AskVViewModel {
         askVService.parseAction(question, result -> {
             if (result.getStatus() == AppResult.Status.SUCCESS && result.getData() != null) {
                 TaskAction action = result.getData();
-                if (action.isHasAction() && action.getConfidence() >= 0.7) {
+                if (action.isHasAction()
+                        && action.getConfidence() >= 0.7
+                        && requiresConfirmation(action)) {
                     actionResult.postValue(action);
                 }
             }
@@ -130,6 +132,18 @@ public class AskVViewModel {
                 taskOperationResult.postValue("暂不支持该操作");
                 break;
         }
+    }
+
+    /**
+     * 查询类意图不会改动本地数据，直接由聊天回答即可。
+     * 只有当前已实现且会改变任务状态的操作才需要二次确认。
+     */
+    private boolean requiresConfirmation(TaskAction action) {
+        String actionType = action.getAction();
+        return "complete".equals(actionType)
+                || "start".equals(actionType)
+                || "cancel".equals(actionType)
+                || "delete".equals(actionType);
     }
 
     private LearningActionCard findMatchingTask(List<LearningActionCard> tasks, String keyword) {
