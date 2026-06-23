@@ -17,8 +17,12 @@ import androidx.lifecycle.Observer;
 
 import com.example.xiaovtask.R;
 import com.example.xiaovtask.common.AppResult;
+import com.example.xiaovtask.constant.ReasonCode;
+import com.example.xiaovtask.constant.RiskLevel;
 import com.example.xiaovtask.di.ServiceLocator;
 import com.example.xiaovtask.model.LearningActionCard;
+import com.example.xiaovtask.model.PlanningAdvice;
+import com.example.xiaovtask.model.TaskRisk;
 import com.example.xiaovtask.ui.main.MainActivity;
 
 import java.text.SimpleDateFormat;
@@ -48,9 +52,18 @@ public class HomeFragment extends Fragment {
     private LinearLayout overdueList;
     private TextView overdueEmpty;
     private TextView overdueTitle;
+    // 风险雷达建议
+    private LinearLayout adviceCard;
+    private TextView adviceLevelText;
+    private TextView adviceTaskTitleText;
+    private TextView adviceReasonText;
+    private Button adviceViewTaskButton;
+    private Button adviceDismissButton;
 
     private HomeViewModel homeViewModel;
     private Observer<AppResult<HomeDashboardState>> homeObserver;
+    private Observer<Boolean> adviceLoadFailedObserver;
+    private boolean adviceDismissed;
 
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
@@ -75,6 +88,9 @@ public class HomeFragment extends Fragment {
         if (homeViewModel != null && homeObserver != null) {
             homeViewModel.getHomeResult().removeObserver(homeObserver);
         }
+        if (homeViewModel != null && adviceLoadFailedObserver != null) {
+            homeViewModel.getAdviceLoadFailed().removeObserver(adviceLoadFailedObserver);
+        }
         super.onDestroyView();
     }
 
@@ -94,12 +110,27 @@ public class HomeFragment extends Fragment {
         overdueList = view.findViewById(R.id.homeOverdueList);
         overdueEmpty = view.findViewById(R.id.homeOverdueEmpty);
         overdueTitle = view.findViewById(R.id.homeOverdueTitle);
+        adviceCard = view.findViewById(R.id.homeAdviceCard);
+        adviceLevelText = view.findViewById(R.id.homeAdviceLevelText);
+        adviceTaskTitleText = view.findViewById(R.id.homeAdviceTaskTitleText);
+        adviceReasonText = view.findViewById(R.id.homeAdviceReasonText);
+        adviceViewTaskButton = view.findViewById(R.id.homeAdviceViewTaskButton);
+        adviceDismissButton = view.findViewById(R.id.homeAdviceDismissButton);
     }
 
     private void setupViewModel() {
-        homeViewModel = new HomeViewModel(ServiceLocator.provideTaskRepository());
+        homeViewModel = new HomeViewModel(
+                ServiceLocator.provideTaskRepository(),
+                ServiceLocator.providePlanningRepository()
+        );
         homeObserver = this::renderHomeResult;
         homeViewModel.getHomeResult().observeForever(homeObserver);
+        adviceLoadFailedObserver = failed -> {
+            if (Boolean.TRUE.equals(failed) && getActivity() != null) {
+                Toast.makeText(getActivity(), R.string.home_advice_load_error, Toast.LENGTH_SHORT).show();
+            }
+        };
+        homeViewModel.getAdviceLoadFailed().observeForever(adviceLoadFailedObserver);
     }
 
     private void setupNavigation(View view) {
@@ -108,6 +139,15 @@ public class HomeFragment extends Fragment {
             if (getActivity() instanceof MainActivity) {
                 ((MainActivity) getActivity()).openInputPage();
             }
+        });
+        adviceViewTaskButton.setOnClickListener(button -> {
+            if (getActivity() instanceof MainActivity) {
+                ((MainActivity) getActivity()).openTaskPage();
+            }
+        });
+        adviceDismissButton.setOnClickListener(button -> {
+            adviceDismissed = true;
+            adviceCard.setVisibility(View.GONE);
         });
     }
 
@@ -156,6 +196,7 @@ public class HomeFragment extends Fragment {
     }
 
     private void renderHomeState(HomeDashboardState state) {
+        renderPlanningAdvice(state.getPlanningAdvice());
         // 统计数字
         todoCountText.setText(String.valueOf(state.getTodoCount()));
         doingCountText.setText(String.valueOf(state.getDoingCount()));
@@ -168,6 +209,79 @@ public class HomeFragment extends Fragment {
                 state.getDueIn24Hours(), "⚠️ 24小时内截止 (%d)");
         renderTaskGroup(overdueList, overdueEmpty, overdueTitle,
                 state.getOverdue(), "😰 已逾期未完成 (%d)");
+    }
+
+    private void renderPlanningAdvice(PlanningAdvice advice) {
+        if (adviceDismissed || advice == null || advice.getPrimaryRecommendation() == null) {
+            adviceCard.setVisibility(View.GONE);
+            return;
+        }
+        TaskRisk taskRisk = advice.getPrimaryRecommendation();
+        adviceCard.setVisibility(View.VISIBLE);
+        adviceLevelText.setText(getRiskLevelLabel(taskRisk.getLevel()));
+        adviceLevelText.setTextColor(getRiskLevelColor(taskRisk.getLevel()));
+        adviceTaskTitleText.setText(getString(
+                R.string.home_advice_task_title_format,
+                taskRisk.getTask().getTitle()
+        ));
+        adviceReasonText.setText(formatRiskReasons(taskRisk));
+    }
+
+    private String getRiskLevelLabel(String level) {
+        if (RiskLevel.CRITICAL.equals(level)) {
+            return getString(R.string.home_advice_level_critical);
+        }
+        if (RiskLevel.HIGH.equals(level)) {
+            return getString(R.string.home_advice_level_high);
+        }
+        return getString(R.string.home_advice_level_attention);
+    }
+
+    private int getRiskLevelColor(String level) {
+        if (RiskLevel.CRITICAL.equals(level)) {
+            return getResources().getColor(R.color.accent_red);
+        }
+        if (RiskLevel.HIGH.equals(level)) {
+            return getResources().getColor(R.color.accent_warning);
+        }
+        return getResources().getColor(R.color.primary);
+    }
+
+    private String formatRiskReasons(TaskRisk taskRisk) {
+        StringBuilder text = new StringBuilder();
+        for (String reasonCode : taskRisk.getReasonCodes()) {
+            String reasonText = getReasonText(reasonCode);
+            if (reasonText == null) {
+                continue;
+            }
+            if (text.length() > 0) {
+                text.append(getString(R.string.home_advice_reason_separator));
+            }
+            text.append(reasonText);
+        }
+        return text.length() == 0 ? getString(R.string.home_advice_reason_general) : text.toString();
+    }
+
+    private String getReasonText(String reasonCode) {
+        if (ReasonCode.PAST_DEADLINE.equals(reasonCode)) {
+            return getString(R.string.home_advice_reason_past_deadline);
+        }
+        if (ReasonCode.DUE_WITHIN_24_HOURS.equals(reasonCode)) {
+            return getString(R.string.home_advice_reason_due_within_24_hours);
+        }
+        if (ReasonCode.DUE_WITHIN_72_HOURS.equals(reasonCode)) {
+            return getString(R.string.home_advice_reason_due_within_72_hours);
+        }
+        if (ReasonCode.PAST_LATEST_START_TIME.equals(reasonCode)) {
+            return getString(R.string.home_advice_reason_past_latest_start_time);
+        }
+        if (ReasonCode.SUBTASKS_INCOMPLETE.equals(reasonCode)) {
+            return getString(R.string.home_advice_reason_subtasks_incomplete);
+        }
+        if (ReasonCode.URGENT_NOTICE.equals(reasonCode)) {
+            return getString(R.string.home_advice_reason_urgent_notice);
+        }
+        return null;
     }
 
     private void renderTaskGroup(LinearLayout listContainer, TextView emptyView,

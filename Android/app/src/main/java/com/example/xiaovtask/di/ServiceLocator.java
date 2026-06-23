@@ -12,18 +12,23 @@ import com.example.xiaovtask.repository.ChatRepository;
 import com.example.xiaovtask.repository.NoticeRepository;
 import com.example.xiaovtask.repository.ReminderRepository;
 import com.example.xiaovtask.repository.SqliteChatRepository;
+import com.example.xiaovtask.repository.SqlitePlanningRepository;
 import com.example.xiaovtask.repository.SqliteTaskRepository;
 import com.example.xiaovtask.repository.SqliteReminderRepository;
 import com.example.xiaovtask.repository.SqliteUserProfileRepository;
+import com.example.xiaovtask.repository.PlanningRepository;
 import com.example.xiaovtask.repository.TaskRepository;
 import com.example.xiaovtask.repository.UserProfileRepository;
 import com.example.xiaovtask.service.ai.NoticeAnalyzer;
 import com.example.xiaovtask.service.ai.RemoteNoticeAnalyzer;
 import com.example.xiaovtask.service.ask.AskVService;
 import com.example.xiaovtask.service.ask.RemoteAskVService;
+import com.example.xiaovtask.service.planning.PlanningAdvisor;
+import com.example.xiaovtask.service.planning.RuleBasedPlanningAdvisor;
 import com.example.xiaovtask.service.reminder.AlarmReminderScheduler;
 import com.example.xiaovtask.service.reminder.ReminderScheduler;
 import com.example.xiaovtask.util.AppExecutors;
+import com.example.xiaovtask.util.TaskRiskCalculator;
 
 public final class ServiceLocator {
     private static Context appContext;
@@ -35,6 +40,7 @@ public final class ServiceLocator {
     private static ChatMessageDao chatMessageDao;
     private static UserProfileDao userProfileDao;
     private static TaskRepository taskRepository;
+    private static PlanningRepository planningRepository;
     private static ReminderRepository reminderRepository;
     private static ChatRepository chatRepository;
     private static UserProfileRepository userProfileRepository;
@@ -42,6 +48,7 @@ public final class ServiceLocator {
     private static NoticeRepository noticeRepository;
     private static ReminderScheduler reminderScheduler;
     private static AskVService askVService;
+    private static PlanningAdvisor planningAdvisor;
     private static boolean initialized;
 
     private ServiceLocator() {
@@ -91,6 +98,20 @@ public final class ServiceLocator {
         return noticeRepository;
     }
 
+    public static synchronized PlanningRepository providePlanningRepository() {
+        ensureInitialized();
+        if (planningRepository == null) {
+            planningRepository = new SqlitePlanningRepository(
+                    provideDBHelper(),
+                    provideTaskDao(),
+                    provideSubTaskDao(),
+                    providePlanningAdvisor(),
+                    provideAppExecutors()
+            );
+        }
+        return planningRepository;
+    }
+
     public static synchronized ReminderScheduler provideReminderScheduler() {
         ensureInitialized();
         if (reminderScheduler == null) {
@@ -117,6 +138,14 @@ public final class ServiceLocator {
             askVService = new RemoteAskVService(provideAppExecutors());
         }
         return askVService;
+    }
+
+    public static synchronized PlanningAdvisor providePlanningAdvisor() {
+        ensureInitialized();
+        if (planningAdvisor == null) {
+            planningAdvisor = new RuleBasedPlanningAdvisor(new TaskRiskCalculator());
+        }
+        return planningAdvisor;
     }
 
     public static synchronized ChatRepository provideChatRepository() {

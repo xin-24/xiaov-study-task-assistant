@@ -2,6 +2,7 @@ package com.example.xiaovtask.ui.home;
 
 import com.example.xiaovtask.constant.TaskStatus;
 import com.example.xiaovtask.model.LearningActionCard;
+import com.example.xiaovtask.model.PlanningAdvice;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -26,6 +27,8 @@ public class HomeDashboardState {
     private final List<LearningActionCard> dueIn24Hours;
     /** 已逾期但状态仍为 TODO/DOING 的任务 */
     private final List<LearningActionCard> overdue;
+    /** 风险雷达生成的首页主建议；无风险时为 null。 */
+    private final PlanningAdvice planningAdvice;
 
     private HomeDashboardState(
             int todoCount,
@@ -38,7 +41,8 @@ public class HomeDashboardState {
             LearningActionCard secondDeadlineTask,
             List<LearningActionCard> mustStartToday,
             List<LearningActionCard> dueIn24Hours,
-            List<LearningActionCard> overdue
+            List<LearningActionCard> overdue,
+            PlanningAdvice planningAdvice
     ) {
         this.todoCount = todoCount;
         this.doingCount = doingCount;
@@ -51,11 +55,12 @@ public class HomeDashboardState {
         this.mustStartToday = mustStartToday;
         this.dueIn24Hours = dueIn24Hours;
         this.overdue = overdue;
+        this.planningAdvice = planningAdvice;
     }
 
     public static HomeDashboardState empty() {
         return new HomeDashboardState(0, 0, 0, 0, null, null, null, null,
-                new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+                new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), null);
     }
 
     public static HomeDashboardState fromTasks(List<LearningActionCard> tasks) {
@@ -123,7 +128,8 @@ public class HomeDashboardState {
                 getTaskAt(deadlineTasks, 1),
                 mustStartToday,
                 dueIn24Hours,
-                overdue
+                overdue,
+                null
         );
     }
 
@@ -201,5 +207,26 @@ public class HomeDashboardState {
 
     public List<LearningActionCard> getOverdue() {
         return overdue;
+    }
+
+    public PlanningAdvice getPlanningAdvice() {
+        return planningAdvice;
+    }
+
+    public HomeDashboardState withPlanningAdvice(PlanningAdvice advice) {
+        return new HomeDashboardState(
+                todoCount,
+                doingCount,
+                doneCount,
+                totalCount,
+                firstPendingTask,
+                secondPendingTask,
+                firstDeadlineTask,
+                secondDeadlineTask,
+                mustStartToday,
+                dueIn24Hours,
+                overdue,
+                advice
+        );
     }
 }
