@@ -22,8 +22,10 @@ import com.example.xiaovtask.constant.RiskLevel;
 import com.example.xiaovtask.di.ServiceLocator;
 import com.example.xiaovtask.model.LearningActionCard;
 import com.example.xiaovtask.model.PlanningAdvice;
+import com.example.xiaovtask.model.ProactivePrompt;
 import com.example.xiaovtask.model.TaskRisk;
 import com.example.xiaovtask.ui.main.MainActivity;
+import com.example.xiaovtask.util.ProactivePromptTextFormatter;
 
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
@@ -59,10 +61,15 @@ public class HomeFragment extends Fragment {
     private TextView adviceReasonText;
     private Button adviceViewTaskButton;
     private Button adviceDismissButton;
+    // M7 应用内关怀
+    private LinearLayout careCard;
+    private TextView careMessageText;
+    private Button careOpenAskButton;
 
     private HomeViewModel homeViewModel;
     private Observer<AppResult<HomeDashboardState>> homeObserver;
     private Observer<Boolean> adviceLoadFailedObserver;
+    private Observer<Boolean> careLoadFailedObserver;
     private boolean adviceDismissed;
 
     @Override
@@ -91,6 +98,9 @@ public class HomeFragment extends Fragment {
         if (homeViewModel != null && adviceLoadFailedObserver != null) {
             homeViewModel.getAdviceLoadFailed().removeObserver(adviceLoadFailedObserver);
         }
+        if (homeViewModel != null && careLoadFailedObserver != null) {
+            homeViewModel.getCareLoadFailed().removeObserver(careLoadFailedObserver);
+        }
         super.onDestroyView();
     }
 
@@ -116,12 +126,16 @@ public class HomeFragment extends Fragment {
         adviceReasonText = view.findViewById(R.id.homeAdviceReasonText);
         adviceViewTaskButton = view.findViewById(R.id.homeAdviceViewTaskButton);
         adviceDismissButton = view.findViewById(R.id.homeAdviceDismissButton);
+        careCard = view.findViewById(R.id.homeCareCard);
+        careMessageText = view.findViewById(R.id.homeCareMessageText);
+        careOpenAskButton = view.findViewById(R.id.homeCareOpenAskButton);
     }
 
     private void setupViewModel() {
         homeViewModel = new HomeViewModel(
                 ServiceLocator.provideTaskRepository(),
-                ServiceLocator.providePlanningRepository()
+                ServiceLocator.providePlanningRepository(),
+                ServiceLocator.provideProactivePromptRepository()
         );
         homeObserver = this::renderHomeResult;
         homeViewModel.getHomeResult().observeForever(homeObserver);
@@ -131,6 +145,12 @@ public class HomeFragment extends Fragment {
             }
         };
         homeViewModel.getAdviceLoadFailed().observeForever(adviceLoadFailedObserver);
+        careLoadFailedObserver = failed -> {
+            if (Boolean.TRUE.equals(failed) && getActivity() != null) {
+                Toast.makeText(getActivity(), R.string.home_care_load_error, Toast.LENGTH_SHORT).show();
+            }
+        };
+        homeViewModel.getCareLoadFailed().observeForever(careLoadFailedObserver);
     }
 
     private void setupNavigation(View view) {
@@ -148,6 +168,11 @@ public class HomeFragment extends Fragment {
         adviceDismissButton.setOnClickListener(button -> {
             adviceDismissed = true;
             adviceCard.setVisibility(View.GONE);
+        });
+        careOpenAskButton.setOnClickListener(button -> {
+            if (getActivity() instanceof MainActivity) {
+                ((MainActivity) getActivity()).openAskVPage();
+            }
         });
     }
 
@@ -197,6 +222,7 @@ public class HomeFragment extends Fragment {
 
     private void renderHomeState(HomeDashboardState state) {
         renderPlanningAdvice(state.getPlanningAdvice());
+        renderCarePrompt(state.getProactivePrompt());
         // 统计数字
         todoCountText.setText(String.valueOf(state.getTodoCount()));
         doingCountText.setText(String.valueOf(state.getDoingCount()));
@@ -209,6 +235,15 @@ public class HomeFragment extends Fragment {
                 state.getDueIn24Hours(), "⚠️ 24小时内截止 (%d)");
         renderTaskGroup(overdueList, overdueEmpty, overdueTitle,
                 state.getOverdue(), "😰 已逾期未完成 (%d)");
+    }
+
+    private void renderCarePrompt(ProactivePrompt prompt) {
+        if (prompt == null) {
+            careCard.setVisibility(View.GONE);
+            return;
+        }
+        careCard.setVisibility(View.VISIBLE);
+        careMessageText.setText(ProactivePromptTextFormatter.format(getActivity(), prompt));
     }
 
     private void renderPlanningAdvice(PlanningAdvice advice) {

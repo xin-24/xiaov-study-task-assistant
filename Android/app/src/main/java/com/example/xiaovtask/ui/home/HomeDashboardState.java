@@ -3,6 +3,7 @@ package com.example.xiaovtask.ui.home;
 import com.example.xiaovtask.constant.TaskStatus;
 import com.example.xiaovtask.model.LearningActionCard;
 import com.example.xiaovtask.model.PlanningAdvice;
+import com.example.xiaovtask.model.ProactivePrompt;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -29,6 +30,8 @@ public class HomeDashboardState {
     private final List<LearningActionCard> overdue;
     /** 风险雷达生成的首页主建议；无风险时为 null。 */
     private final PlanningAdvice planningAdvice;
+    /** M7 基于任务事实产生的应用内小V关怀提示；无触发时为 null。 */
+    private final ProactivePrompt proactivePrompt;
 
     private HomeDashboardState(
             int todoCount,
@@ -42,7 +45,8 @@ public class HomeDashboardState {
             List<LearningActionCard> mustStartToday,
             List<LearningActionCard> dueIn24Hours,
             List<LearningActionCard> overdue,
-            PlanningAdvice planningAdvice
+            PlanningAdvice planningAdvice,
+            ProactivePrompt proactivePrompt
     ) {
         this.todoCount = todoCount;
         this.doingCount = doingCount;
@@ -56,11 +60,12 @@ public class HomeDashboardState {
         this.dueIn24Hours = dueIn24Hours;
         this.overdue = overdue;
         this.planningAdvice = planningAdvice;
+        this.proactivePrompt = proactivePrompt;
     }
 
     public static HomeDashboardState empty() {
         return new HomeDashboardState(0, 0, 0, 0, null, null, null, null,
-                new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), null);
+                new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), null, null);
     }
 
     public static HomeDashboardState fromTasks(List<LearningActionCard> tasks) {
@@ -129,6 +134,7 @@ public class HomeDashboardState {
                 mustStartToday,
                 dueIn24Hours,
                 overdue,
+                null,
                 null
         );
     }
@@ -213,6 +219,10 @@ public class HomeDashboardState {
         return planningAdvice;
     }
 
+    public ProactivePrompt getProactivePrompt() {
+        return proactivePrompt;
+    }
+
     public HomeDashboardState withPlanningAdvice(PlanningAdvice advice) {
         return new HomeDashboardState(
                 todoCount,
@@ -226,7 +236,26 @@ public class HomeDashboardState {
                 mustStartToday,
                 dueIn24Hours,
                 overdue,
-                advice
+                advice,
+                proactivePrompt
+        );
+    }
+
+    public HomeDashboardState withProactivePrompt(ProactivePrompt prompt) {
+        return new HomeDashboardState(
+                todoCount,
+                doingCount,
+                doneCount,
+                totalCount,
+                firstPendingTask,
+                secondPendingTask,
+                firstDeadlineTask,
+                secondDeadlineTask,
+                mustStartToday,
+                dueIn24Hours,
+                overdue,
+                planningAdvice,
+                prompt
         );
     }
 }

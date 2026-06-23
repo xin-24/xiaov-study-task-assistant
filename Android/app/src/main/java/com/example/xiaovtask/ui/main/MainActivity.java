@@ -62,6 +62,10 @@ public class MainActivity extends Activity {
         showFragment(new TaskFragment(), R.id.navTask);
     }
 
+    public void openAskVPage() {
+        showFragment(new AskVFragment(), R.id.navAskV);
+    }
+
     private void showFragment(Fragment fragment, int selectedNavId) {
         FragmentTransaction transaction = getFragmentManager().beginTransaction();
         transaction.replace(R.id.fragmentContainer, fragment);
