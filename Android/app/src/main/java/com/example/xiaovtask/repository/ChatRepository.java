@@ -10,5 +10,7 @@ public interface ChatRepository {
 
     void ask(String question, AppCallback<List<ChatMessage>> callback);
 
+    void retryFailedMessage(long assistantMessageId, AppCallback<List<ChatMessage>> callback);
+
     void clearMessages(AppCallback<List<ChatMessage>> callback);
 }

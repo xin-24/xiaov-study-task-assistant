@@ -71,6 +71,9 @@ public class AskVFragment extends Fragment {
         if (viewModel != null && proactivePromptObserver != null) {
             viewModel.getProactivePromptResult().removeObserver(proactivePromptObserver);
         }
+        if (messageAdapter != null) {
+            messageAdapter.release();
+        }
         super.onDestroyView();
     }
 
@@ -86,7 +89,10 @@ public class AskVFragment extends Fragment {
     }
 
     private void setupMessages() {
-        messageAdapter = new ChatMessageAdapter();
+        messageAdapter = new ChatMessageAdapter(
+                this::retryFailedMessage,
+                this::scrollToLatestMessage
+        );
         LinearLayoutManager layoutManager = new LinearLayoutManager(getActivity());
         layoutManager.setStackFromEnd(true);
         messageRecyclerView.setLayoutManager(layoutManager);
@@ -118,6 +124,10 @@ public class AskVFragment extends Fragment {
         }
         questionEditText.setText("");
         viewModel.ask(question);
+    }
+
+    private void retryFailedMessage(long assistantMessageId) {
+        viewModel.retryFailedMessage(assistantMessageId);
     }
 
     private void showClearDialog() {
@@ -164,7 +174,11 @@ public class AskVFragment extends Fragment {
         clearButton.setEnabled(!streaming && messages != null && !messages.isEmpty());
         emptyText.setVisibility(View.GONE);
         messageRecyclerView.setVisibility(View.VISIBLE);
-        messageAdapter.submitMessages(messages);
+        if (streaming) {
+            messageAdapter.submitStreamingMessages(messages);
+        } else {
+            messageAdapter.submitCompletedMessages(messages);
+        }
         scrollToLatestMessage();
     }
 
@@ -174,6 +188,7 @@ public class AskVFragment extends Fragment {
         clearButton.setEnabled(false);
         messageRecyclerView.setVisibility(View.GONE);
         emptyText.setVisibility(View.VISIBLE);
+        messageAdapter.submitMessages(null);
         emptyText.setText(message == null ? getString(R.string.ask_empty_message) : message);
     }
 

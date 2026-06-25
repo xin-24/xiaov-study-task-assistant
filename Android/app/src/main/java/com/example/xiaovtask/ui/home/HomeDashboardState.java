@@ -17,6 +17,7 @@ public class HomeDashboardState {
     private final int todoCount;
     private final int doingCount;
     private final int doneCount;
+    private final int endedCount;
     private final int totalCount;
     private final LearningActionCard firstPendingTask;
     private final LearningActionCard secondPendingTask;
@@ -37,6 +38,7 @@ public class HomeDashboardState {
             int todoCount,
             int doingCount,
             int doneCount,
+            int endedCount,
             int totalCount,
             LearningActionCard firstPendingTask,
             LearningActionCard secondPendingTask,
@@ -51,6 +53,7 @@ public class HomeDashboardState {
         this.todoCount = todoCount;
         this.doingCount = doingCount;
         this.doneCount = doneCount;
+        this.endedCount = endedCount;
         this.totalCount = totalCount;
         this.firstPendingTask = firstPendingTask;
         this.secondPendingTask = secondPendingTask;
@@ -64,7 +67,7 @@ public class HomeDashboardState {
     }
 
     public static HomeDashboardState empty() {
-        return new HomeDashboardState(0, 0, 0, 0, null, null, null, null,
+        return new HomeDashboardState(0, 0, 0, 0, 0, null, null, null, null,
                 new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), null, null);
     }
 
@@ -77,6 +80,7 @@ public class HomeDashboardState {
         int todoCount = 0;
         int doingCount = 0;
         int doneCount = 0;
+        int endedCount = 0;
         List<LearningActionCard> pendingTasks = new ArrayList<>();
         List<LearningActionCard> deadlineTasks = new ArrayList<>();
         List<LearningActionCard> mustStartToday = new ArrayList<>();
@@ -96,18 +100,18 @@ public class HomeDashboardState {
             } else if (TaskStatus.DOING.equals(status)) {
                 doingCount++;
                 deadlineTasks.add(task);
-            } else if (TaskStatus.DONE.equals(status) || TaskStatus.ENDED.equals(status)) {
+            } else if (TaskStatus.DONE.equals(status)) {
                 doneCount++;
+            } else if (TaskStatus.ENDED.equals(status)) {
+                endedCount++;
             }
             // 24小时内截止：DDL在[now, now+24h]之间，且状态为TODO/DOING
             if (isTaskActive(task, now) && task.getDeadline() > now && task.getDeadline() <= now + MILLIS_IN_DAY) {
                 dueIn24Hours.add(task);
             }
-            // 已逾期：DDL < now 且状态为 TODO/DOING（未被 getEffectiveStatus 转为 ENDED 的情况）
-            if (TaskStatus.TODO.equals(task.getStatus()) || TaskStatus.DOING.equals(task.getStatus())) {
-                if (task.getDeadline() < now) {
-                    overdue.add(task);
-                }
+            // 已逾期未完成：包含尚未刷新状态的 TODO/DOING，以及已自动转为 ENDED 的任务。
+            if (isOverdueUnfinished(task, now)) {
+                overdue.add(task);
             }
         }
 
@@ -121,11 +125,13 @@ public class HomeDashboardState {
         Collections.sort(deadlineTasks, (left, right) -> Long.compare(left.getDeadline(), right.getDeadline()));
         Collections.sort(mustStartToday, (left, right) -> Long.compare(left.getLatestStartTime(), right.getLatestStartTime()));
         Collections.sort(dueIn24Hours, (left, right) -> Long.compare(left.getDeadline(), right.getDeadline()));
+        Collections.sort(overdue, (left, right) -> Long.compare(left.getDeadline(), right.getDeadline()));
 
         return new HomeDashboardState(
                 todoCount,
                 doingCount,
                 doneCount,
+                endedCount,
                 tasks.size(),
                 getTaskAt(pendingTasks, 0),
                 getTaskAt(pendingTasks, 1),
@@ -143,6 +149,15 @@ public class HomeDashboardState {
         String status = task.getStatus();
         return (TaskStatus.TODO.equals(status) || TaskStatus.DOING.equals(status))
                 && now < task.getDeadline();
+    }
+
+    private static boolean isOverdueUnfinished(LearningActionCard task, long now) {
+        String status = task.getStatus();
+        if (TaskStatus.ENDED.equals(status)) {
+            return true;
+        }
+        return (TaskStatus.TODO.equals(status) || TaskStatus.DOING.equals(status))
+                && task.getDeadline() < now;
     }
 
     private static long getTodayEnd(long now) {
@@ -181,6 +196,10 @@ public class HomeDashboardState {
 
     public int getDoneCount() {
         return doneCount;
+    }
+
+    public int getEndedCount() {
+        return endedCount;
     }
 
     public int getTotalCount() {
@@ -228,6 +247,7 @@ public class HomeDashboardState {
                 todoCount,
                 doingCount,
                 doneCount,
+                endedCount,
                 totalCount,
                 firstPendingTask,
                 secondPendingTask,
@@ -246,6 +266,7 @@ public class HomeDashboardState {
                 todoCount,
                 doingCount,
                 doneCount,
+                endedCount,
                 totalCount,
                 firstPendingTask,
                 secondPendingTask,

@@ -1,13 +1,19 @@
 package com.example.xiaovtask.ui.main;
 
-import android.app.Activity;
+import android.Manifest;
 import android.app.Fragment;
 import android.app.FragmentTransaction;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
-import android.view.View;
 import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.activity.ComponentActivity;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 
 import com.example.xiaovtask.R;
 import com.example.xiaovtask.ui.ask.AskVFragment;
@@ -19,21 +25,50 @@ import com.example.xiaovtask.ui.task.TaskFragment;
 import com.example.xiaovtask.model.RecognitionResult;
 
 @SuppressWarnings("deprecation")
-public class MainActivity extends Activity {
+public class MainActivity extends ComponentActivity {
     private TextView homeNav;
     private TextView taskNav;
     private TextView askVNav;
     private TextView mineNav;
+    private ActivityResultLauncher<String> notificationPermissionLauncher;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        setupNotificationPermissionLauncher();
         setContentView(R.layout.activity_main);
         bindViews();
         setupNavigation();
+        requestNotificationPermissionIfNeeded();
         if (savedInstanceState == null) {
             showFragment(new HomeFragment(), R.id.navHome);
         }
+    }
+
+    private void setupNotificationPermissionLauncher() {
+        notificationPermissionLauncher = registerForActivityResult(
+                new ActivityResultContracts.RequestPermission(),
+                isGranted -> {
+                    if (!Boolean.TRUE.equals(isGranted)) {
+                        Toast.makeText(
+                                this,
+                                R.string.notification_permission_denied_hint,
+                                Toast.LENGTH_SHORT
+                        ).show();
+                    }
+                }
+        );
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
     }
 
     private void bindViews() {

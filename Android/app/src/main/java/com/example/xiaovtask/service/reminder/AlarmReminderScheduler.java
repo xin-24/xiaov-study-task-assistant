@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 import android.provider.Settings;
+import android.util.Log;
 
 import com.example.xiaovtask.common.AppCallback;
 import com.example.xiaovtask.common.AppResult;
@@ -79,29 +80,55 @@ public class AlarmReminderScheduler implements ReminderScheduler {
     @Override
     public void cancelReminder(long reminderId, AppCallback<Boolean> callback) {
         appExecutors.networkIO(() -> {
-            AlarmManager alarmManager = (AlarmManager) appContext.getSystemService(Context.ALARM_SERVICE);
-            PendingIntent pendingIntent = createPendingIntent(reminderId, PendingIntent.FLAG_NO_CREATE);
-            if (alarmManager != null && pendingIntent != null) {
-                alarmManager.cancel(pendingIntent);
-                pendingIntent.cancel();
+            try {
+                AlarmManager alarmManager = (AlarmManager) appContext.getSystemService(Context.ALARM_SERVICE);
+                PendingIntent pendingIntent = createPendingIntent(reminderId, PendingIntent.FLAG_NO_CREATE);
+                if (alarmManager != null && pendingIntent != null) {
+                    alarmManager.cancel(pendingIntent);
+                    pendingIntent.cancel();
+                }
+                appExecutors.mainThread(() -> callback.onResult(AppResult.success(true)));
+            } catch (Exception exception) {
+                Log.e(AppConstants.TAG, "取消提醒失败: " + reminderId, exception);
+                appExecutors.mainThread(() -> callback.onResult(
+                        AppResult.error("取消提醒失败", exception)
+                ));
             }
-            appExecutors.mainThread(() -> callback.onResult(AppResult.success(true)));
         });
     }
 
     @Override
     public void cancelReminders(List<Reminder> reminders, AppCallback<Boolean> callback) {
-        appExecutors.networkIO(() -> cancelReminderAtIndex(reminders, 0, callback));
+        appExecutors.networkIO(() -> {
+            if (reminders == null || reminders.isEmpty()) {
+                appExecutors.mainThread(() -> callback.onResult(AppResult.success(true)));
+                return;
+            }
+            cancelReminderAtIndex(reminders, 0, true, callback);
+        });
     }
 
-    private void cancelReminderAtIndex(List<Reminder> reminders, int index, AppCallback<Boolean> callback) {
+    private void cancelReminderAtIndex(
+            List<Reminder> reminders,
+            int index,
+            boolean allCancelled,
+            AppCallback<Boolean> callback
+    ) {
         if (index >= reminders.size()) {
-            appExecutors.mainThread(() -> callback.onResult(AppResult.success(true)));
+            appExecutors.mainThread(() -> callback.onResult(AppResult.success(allCancelled)));
             return;
         }
-        cancelReminder(reminders.get(index).getId(), result ->
-                appExecutors.networkIO(() -> cancelReminderAtIndex(reminders, index + 1, callback))
-        );
+        cancelReminder(reminders.get(index).getId(), result -> {
+            boolean reminderCancelled = result.getStatus() == AppResult.Status.SUCCESS
+                    && Boolean.TRUE.equals(result.getData());
+            // Continue cancelling remaining reminders so Repository can return a partial-failure result.
+            appExecutors.networkIO(() -> cancelReminderAtIndex(
+                    reminders,
+                    index + 1,
+                    allCancelled && reminderCancelled,
+                    callback
+            ));
+        });
     }
 
     private PendingIntent createPendingIntent(long reminderId, int flag) {

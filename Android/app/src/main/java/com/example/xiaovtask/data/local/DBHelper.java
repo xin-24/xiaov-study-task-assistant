@@ -6,7 +6,7 @@ import android.database.sqlite.SQLiteOpenHelper;
 
 public class DBHelper extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "xiaov_task.db";
-    private static final int DATABASE_VERSION = 10;
+    private static final int DATABASE_VERSION = 11;
 
     public static final String TABLE_LEARNING_CARD = "learning_card";
     public static final String TABLE_SUB_TASK = "sub_task";
@@ -70,6 +70,12 @@ public class DBHelper extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE " + TABLE_LEARNING_CARD + " ADD COLUMN completed_at INTEGER");
             createFocusSessionTable(db);
         }
+        if (oldVersion >= 3 && oldVersion < 11) {
+            db.execSQL("ALTER TABLE " + TABLE_CHAT_MESSAGE
+                    + " ADD COLUMN status TEXT NOT NULL DEFAULT 'success'");
+            db.execSQL("ALTER TABLE " + TABLE_CHAT_MESSAGE + " ADD COLUMN request_id TEXT");
+            db.execSQL("ALTER TABLE " + TABLE_CHAT_MESSAGE + " ADD COLUMN error_message TEXT");
+        }
     }
 
     private void createLearningCardTable(SQLiteDatabase db) {
@@ -126,6 +132,9 @@ public class DBHelper extends SQLiteOpenHelper {
                 + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
                 + "role TEXT NOT NULL,"
                 + "content TEXT NOT NULL,"
+                + "status TEXT NOT NULL DEFAULT 'success',"
+                + "request_id TEXT,"
+                + "error_message TEXT,"
                 + "created_at INTEGER NOT NULL,"
                 + "updated_at INTEGER NOT NULL"
                 + ")");

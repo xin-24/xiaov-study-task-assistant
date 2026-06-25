@@ -41,7 +41,7 @@ public class HomeFragment extends Fragment {
     private TextView todoCountText;
     private TextView doingCountText;
     private TextView doneCountText;
-    private TextView totalCountText;
+    private TextView endedCountText;
     // 今日必须开始
     private LinearLayout mustStartList;
     private TextView mustStartEmpty;
@@ -110,7 +110,7 @@ public class HomeFragment extends Fragment {
         todoCountText = view.findViewById(R.id.homeTodoCountText);
         doingCountText = view.findViewById(R.id.homeDoingCountText);
         doneCountText = view.findViewById(R.id.homeDoneCountText);
-        totalCountText = view.findViewById(R.id.homeTotalCountText);
+        endedCountText = view.findViewById(R.id.homeEndedCountText);
         mustStartList = view.findViewById(R.id.homeMustStartList);
         mustStartEmpty = view.findViewById(R.id.homeMustStartEmpty);
         mustStartTitle = view.findViewById(R.id.homeMustStartTitle);
@@ -227,7 +227,7 @@ public class HomeFragment extends Fragment {
         todoCountText.setText(String.valueOf(state.getTodoCount()));
         doingCountText.setText(String.valueOf(state.getDoingCount()));
         doneCountText.setText(String.valueOf(state.getDoneCount()));
-        totalCountText.setText(String.valueOf(state.getTotalCount()));
+        endedCountText.setText(String.valueOf(state.getEndedCount()));
         // 三个行动分组
         renderTaskGroup(mustStartList, mustStartEmpty, mustStartTitle,
                 state.getMustStartToday(), "🔴 今日必须开始 (%d)");

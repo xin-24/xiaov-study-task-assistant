@@ -87,6 +87,10 @@ public class AskVViewModel {
         chatRepository.clearMessages(messageResult::setValue);
     }
 
+    public void retryFailedMessage(long assistantMessageId) {
+        chatRepository.retryFailedMessage(assistantMessageId, messageResult::setValue);
+    }
+
     /**
      * 执行任务操作：根据 action 类型和 targetTask 匹配本地任务并执行。
      */

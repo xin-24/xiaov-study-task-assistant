@@ -1,10 +1,12 @@
 package com.example.xiaovtask.repository;
 
 import android.database.sqlite.SQLiteDatabase;
+import android.util.Log;
 
 import com.example.xiaovtask.common.AppCallback;
 import com.example.xiaovtask.common.AppResult;
 import com.example.xiaovtask.constant.ChatRole;
+import com.example.xiaovtask.constant.ChatMessageStatus;
 import com.example.xiaovtask.constant.TaskStatus;
 import com.example.xiaovtask.data.local.ChatMessageDao;
 import com.example.xiaovtask.data.local.DBHelper;
@@ -21,11 +23,16 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.TimeZone;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class SqliteChatRepository implements ChatRepository {
+    private static final String TAG = "SqliteChatRepository";
     private static final int CONTEXT_MESSAGE_LIMIT = 20;
     private static final int TASK_CONTEXT_LIMIT = 20;
+    private static final String INTERRUPTED_MESSAGE = "对话请求已中断，请点击重试。";
 
     private final DBHelper dbHelper;
     private final ChatMessageDao chatMessageDao;
@@ -33,6 +40,8 @@ public class SqliteChatRepository implements ChatRepository {
     private final UserProfileDao userProfileDao;
     private final AskVService askVService;
     private final AppExecutors appExecutors;
+    /** 当前进程内仍在请求的消息不会被恢复逻辑误标记为失败。 */
+    private final Set<Long> activeAssistantMessageIds = ConcurrentHashMap.newKeySet();
 
     public SqliteChatRepository(
             DBHelper dbHelper,
@@ -55,7 +64,8 @@ public class SqliteChatRepository implements ChatRepository {
         appExecutors.mainThread(() -> callback.onResult(AppResult.loading()));
         appExecutors.diskIO(() -> {
             try {
-                SQLiteDatabase db = dbHelper.getReadableDatabase();
+                SQLiteDatabase db = dbHelper.getWritableDatabase();
+                recoverInterruptedMessages(db);
                 List<ChatMessage> messages = chatMessageDao.queryAllMessages(db);
                 if (messages.isEmpty()) {
                     appExecutors.mainThread(() -> callback.onResult(AppResult.empty("还没有对话记录")));
@@ -63,9 +73,7 @@ public class SqliteChatRepository implements ChatRepository {
                 }
                 appExecutors.mainThread(() -> callback.onResult(AppResult.success(messages)));
             } catch (Exception exception) {
-                appExecutors.mainThread(() -> callback.onResult(
-                        AppResult.error("读取小V对话失败", exception)
-                ));
+                notifyChatError("读取小V对话失败", exception, callback);
             }
         });
     }
@@ -73,7 +81,13 @@ public class SqliteChatRepository implements ChatRepository {
     @Override
     public void ask(String question, AppCallback<List<ChatMessage>> callback) {
         appExecutors.mainThread(() -> callback.onResult(AppResult.loading()));
-        appExecutors.diskIO(() -> prepareQuestion(question, callback));
+        appExecutors.diskIO(() -> createNewChatTurn(question, callback));
+    }
+
+    @Override
+    public void retryFailedMessage(long assistantMessageId, AppCallback<List<ChatMessage>> callback) {
+        appExecutors.mainThread(() -> callback.onResult(AppResult.loading()));
+        appExecutors.diskIO(() -> retryChatTurn(assistantMessageId, callback));
     }
 
     @Override
@@ -83,122 +97,253 @@ public class SqliteChatRepository implements ChatRepository {
             try {
                 SQLiteDatabase db = dbHelper.getWritableDatabase();
                 chatMessageDao.deleteAllMessages(db);
+                activeAssistantMessageIds.clear();
                 appExecutors.mainThread(() -> callback.onResult(AppResult.empty("对话已清空")));
             } catch (Exception exception) {
-                appExecutors.mainThread(() -> callback.onResult(
-                        AppResult.error("清空小V对话失败", exception)
-                ));
+                notifyChatError("清空小V对话失败", exception, callback);
             }
         });
     }
 
-    private void prepareQuestion(String question, AppCallback<List<ChatMessage>> callback) {
+    private void createNewChatTurn(String question, AppCallback<List<ChatMessage>> callback) {
         SQLiteDatabase db = null;
         boolean transactionStarted = false;
-        long assistantMessageId;
-        List<ChatMessage> contextMessages;
-        List<ChatMessage> displayMessages;
-        ChatMessage taskContextMessage;
-        ChatMessage userProfileContextMessage;
+        ChatTurn chatTurn = null;
         try {
             long now = System.currentTimeMillis();
             db = dbHelper.getWritableDatabase();
-            contextMessages = chatMessageDao.queryRecentMessages(db, CONTEXT_MESSAGE_LIMIT);
-            taskContextMessage = buildTaskContextMessage(taskDao.queryAllCards(db), now);
-            userProfileContextMessage = buildUserProfileContextMessage(userProfileDao.queryProfile(db), now);
+            List<ChatMessage> historyMessages = chatMessageDao.queryRecentSuccessfulMessages(
+                    db,
+                    CONTEXT_MESSAGE_LIMIT
+            );
+            ChatMessage taskContextMessage = buildTaskContextMessage(taskDao.queryAllCards(db), now);
+            ChatMessage userProfileContextMessage = buildUserProfileContextMessage(
+                    userProfileDao.queryProfile(db),
+                    now
+            );
+            String requestId = UUID.randomUUID().toString();
             db.beginTransaction();
             transactionStarted = true;
 
-            ChatMessage userMessage = new ChatMessage(0L, ChatRole.USER, question, now, now);
+            ChatMessage userMessage = new ChatMessage(
+                    0L,
+                    ChatRole.USER,
+                    question,
+                    ChatMessageStatus.SUCCESS,
+                    requestId,
+                    null,
+                    now,
+                    now
+            );
             long userMessageId = chatMessageDao.insertMessage(db, userMessage);
             userMessage.setId(userMessageId);
 
-            ChatMessage assistantMessage = new ChatMessage(0L, ChatRole.ASSISTANT, "", now + 1, now + 1);
-            assistantMessageId = chatMessageDao.insertMessage(db, assistantMessage);
+            ChatMessage assistantMessage = new ChatMessage(
+                    0L,
+                    ChatRole.ASSISTANT,
+                    "",
+                    ChatMessageStatus.PENDING,
+                    requestId,
+                    null,
+                    now + 1,
+                    now + 1
+            );
+            long assistantMessageId = chatMessageDao.insertMessage(db, assistantMessage);
             assistantMessage.setId(assistantMessageId);
 
             db.setTransactionSuccessful();
-
-            contextMessages = shouldUseOnlyTaskSnapshot(question)
-                    ? new ArrayList<>()
-                    : filterContextMessages(contextMessages);
-            if (userProfileContextMessage != null) {
-                contextMessages.add(userProfileContextMessage);
-            }
-            contextMessages.add(taskContextMessage);
-            contextMessages.add(userMessage);
-            displayMessages = chatMessageDao.queryAllMessages(db);
+            chatTurn = buildChatTurn(
+                    assistantMessageId,
+                    historyMessages,
+                    userMessage,
+                    taskContextMessage,
+                    userProfileContextMessage,
+                    chatMessageDao.queryAllMessages(db)
+            );
         } catch (Exception exception) {
-            appExecutors.mainThread(() -> callback.onResult(
-                    AppResult.error("保存提问失败", exception)
-            ));
+            notifyChatError("保存提问失败", exception, callback);
             return;
         } finally {
-            if (db != null && transactionStarted) {
-                try {
-                    db.endTransaction();
-                } catch (Exception ignored) {
-                    // Preserve the original transaction result.
-                }
-            }
+            endTransactionSafely(db, transactionStarted);
         }
 
-        List<ChatMessage> mutableDisplayMessages = copyMessages(displayMessages);
-        appExecutors.mainThread(() -> callback.onResult(AppResult.streaming(mutableDisplayMessages)));
-        askVService.ask(contextMessages, result -> handleAskResult(
-                assistantMessageId,
-                mutableDisplayMessages,
-                result,
-                callback
+        if (chatTurn != null) {
+            startChatRequest(chatTurn, callback);
+        }
+    }
+
+    private void retryChatTurn(long assistantMessageId, AppCallback<List<ChatMessage>> callback) {
+        SQLiteDatabase db = null;
+        boolean transactionStarted = false;
+        ChatTurn chatTurn = null;
+        try {
+            long now = System.currentTimeMillis();
+            db = dbHelper.getWritableDatabase();
+            ChatMessage assistantMessage = chatMessageDao.queryMessageById(db, assistantMessageId);
+            if (!isRetryableAssistantMessage(assistantMessage)) {
+                notifyChatError("这条消息暂时无法重试", null, callback);
+                return;
+            }
+            ChatMessage userMessage = chatMessageDao.queryUserMessageByRequestId(
+                    db,
+                    assistantMessage.getRequestId()
+            );
+            if (userMessage == null || userMessage.getContent().trim().isEmpty()) {
+                notifyChatError("找不到原始提问，无法重试", null, callback);
+                return;
+            }
+
+            List<ChatMessage> historyMessages = chatMessageDao.queryRecentSuccessfulMessages(
+                    db,
+                    CONTEXT_MESSAGE_LIMIT
+            );
+            ChatMessage taskContextMessage = buildTaskContextMessage(taskDao.queryAllCards(db), now);
+            ChatMessage userProfileContextMessage = buildUserProfileContextMessage(
+                    userProfileDao.queryProfile(db),
+                    now
+            );
+            db.beginTransaction();
+            transactionStarted = true;
+            if (chatMessageDao.markAssistantMessagePending(db, assistantMessageId, now) != 1) {
+                throw new IllegalStateException("更新重试消息状态失败");
+            }
+            db.setTransactionSuccessful();
+
+            chatTurn = buildChatTurn(
+                    assistantMessageId,
+                    historyMessages,
+                    userMessage,
+                    taskContextMessage,
+                    userProfileContextMessage,
+                    chatMessageDao.queryAllMessages(db)
+            );
+        } catch (Exception exception) {
+            notifyChatError("重试小V回答失败", exception, callback);
+            return;
+        } finally {
+            endTransactionSafely(db, transactionStarted);
+        }
+
+        if (chatTurn != null) {
+            startChatRequest(chatTurn, callback);
+        }
+    }
+
+    private ChatTurn buildChatTurn(
+            long assistantMessageId,
+            List<ChatMessage> historyMessages,
+            ChatMessage userMessage,
+            ChatMessage taskContextMessage,
+            ChatMessage userProfileContextMessage,
+            List<ChatMessage> displayMessages
+    ) {
+        List<ChatMessage> contextMessages = shouldUseOnlyTaskSnapshot(userMessage.getContent())
+                ? new ArrayList<>()
+                : filterContextMessages(historyMessages, userMessage.getRequestId());
+        if (userProfileContextMessage != null) {
+            contextMessages.add(userProfileContextMessage);
+        }
+        contextMessages.add(taskContextMessage);
+        contextMessages.add(userMessage);
+        return new ChatTurn(assistantMessageId, contextMessages, copyMessages(displayMessages));
+    }
+
+    private void startChatRequest(ChatTurn chatTurn, AppCallback<List<ChatMessage>> callback) {
+        activeAssistantMessageIds.add(chatTurn.assistantMessageId);
+        appExecutors.mainThread(() -> callback.onResult(
+                AppResult.streaming(copyMessages(chatTurn.displayMessages))
         ));
+        askVService.ask(chatTurn.contextMessages, result -> handleAskResult(chatTurn, result, callback));
     }
 
     private void handleAskResult(
-            long assistantMessageId,
-            List<ChatMessage> displayMessages,
+            ChatTurn chatTurn,
             AppResult<String> result,
             AppCallback<List<ChatMessage>> callback
     ) {
         if (result.getStatus() == AppResult.Status.STREAMING) {
-            updateAssistantInMemory(displayMessages, assistantMessageId, result.getData());
-            appExecutors.mainThread(() -> callback.onResult(AppResult.streaming(copyMessages(displayMessages))));
+            updateAssistantInMemory(chatTurn.displayMessages, chatTurn.assistantMessageId, result.getData());
+            appExecutors.mainThread(() -> callback.onResult(
+                    AppResult.streaming(copyMessages(chatTurn.displayMessages))
+            ));
             return;
         }
         if (result.getStatus() == AppResult.Status.SUCCESS) {
-            persistAssistantAndNotify(
-                    assistantMessageId,
-                    displayMessages,
-                    result.getData(),
-                    callback
-            );
+            persistAssistantSuccess(chatTurn, result.getData(), callback);
             return;
         }
         String errorMessage = result.getMessage() == null ? "小V暂时无法回答" : result.getMessage();
-        persistAssistantAndNotify(assistantMessageId, displayMessages, errorMessage, callback);
+        persistAssistantFailure(chatTurn, errorMessage, callback);
     }
 
-    private void persistAssistantAndNotify(
-            long assistantMessageId,
-            List<ChatMessage> displayMessages,
+    private void persistAssistantSuccess(
+            ChatTurn chatTurn,
             String answer,
             AppCallback<List<ChatMessage>> callback
     ) {
-        updateAssistantInMemory(displayMessages, assistantMessageId, answer);
+        updateAssistantInMemory(chatTurn.displayMessages, chatTurn.assistantMessageId, answer);
+        updateAssistantStatusInMemory(
+                chatTurn.displayMessages,
+                chatTurn.assistantMessageId,
+                ChatMessageStatus.SUCCESS,
+                null
+        );
         appExecutors.diskIO(() -> {
             try {
                 SQLiteDatabase db = dbHelper.getWritableDatabase();
-                chatMessageDao.updateMessageContent(
+                int updatedRows = chatMessageDao.markAssistantMessageSuccess(
                         db,
-                        assistantMessageId,
+                        chatTurn.assistantMessageId,
                         answer == null ? "" : answer,
                         System.currentTimeMillis()
                 );
+                if (updatedRows != 1 && activeAssistantMessageIds.contains(chatTurn.assistantMessageId)) {
+                    throw new IllegalStateException("小V回答不存在或已被清空");
+                }
+                if (updatedRows != 1) {
+                    return;
+                }
                 List<ChatMessage> messages = chatMessageDao.queryAllMessages(db);
                 appExecutors.mainThread(() -> callback.onResult(AppResult.success(messages)));
             } catch (Exception exception) {
-                appExecutors.mainThread(() -> callback.onResult(
-                        AppResult.error("保存小V回答失败", exception)
-                ));
+                notifyChatError("保存小V回答失败", exception, callback);
+            } finally {
+                activeAssistantMessageIds.remove(chatTurn.assistantMessageId);
+            }
+        });
+    }
+
+    private void persistAssistantFailure(
+            ChatTurn chatTurn,
+            String errorMessage,
+            AppCallback<List<ChatMessage>> callback
+    ) {
+        updateAssistantFailureInMemory(
+                chatTurn.displayMessages,
+                chatTurn.assistantMessageId,
+                errorMessage
+        );
+        appExecutors.diskIO(() -> {
+            try {
+                SQLiteDatabase db = dbHelper.getWritableDatabase();
+                int updatedRows = chatMessageDao.markAssistantMessageFailed(
+                        db,
+                        chatTurn.assistantMessageId,
+                        errorMessage,
+                        System.currentTimeMillis()
+                );
+                if (updatedRows != 1 && activeAssistantMessageIds.contains(chatTurn.assistantMessageId)) {
+                    throw new IllegalStateException("失败消息不存在或已被清空");
+                }
+                if (updatedRows != 1) {
+                    return;
+                }
+                List<ChatMessage> messages = chatMessageDao.queryAllMessages(db);
+                appExecutors.mainThread(() -> callback.onResult(AppResult.success(messages)));
+            } catch (Exception exception) {
+                notifyChatError("保存失败消息失败", exception, callback);
+            } finally {
+                activeAssistantMessageIds.remove(chatTurn.assistantMessageId);
             }
         });
     }
@@ -217,24 +362,100 @@ public class SqliteChatRepository implements ChatRepository {
         }
     }
 
-    private List<ChatMessage> filterContextMessages(List<ChatMessage> messages) {
+    private void updateAssistantStatusInMemory(
+            List<ChatMessage> messages,
+            long assistantMessageId,
+            String status,
+            String errorMessage
+    ) {
+        for (ChatMessage message : messages) {
+            if (message.getId() == assistantMessageId) {
+                message.setStatus(status);
+                message.setErrorMessage(errorMessage);
+                message.setUpdatedAt(System.currentTimeMillis());
+                return;
+            }
+        }
+    }
+
+    private void updateAssistantFailureInMemory(
+            List<ChatMessage> messages,
+            long assistantMessageId,
+            String errorMessage
+    ) {
+        updateAssistantInMemory(messages, assistantMessageId, "");
+        updateAssistantStatusInMemory(
+                messages,
+                assistantMessageId,
+                ChatMessageStatus.FAILED,
+                errorMessage
+        );
+    }
+
+    private List<ChatMessage> filterContextMessages(
+            List<ChatMessage> messages,
+            String excludedRequestId
+    ) {
         List<ChatMessage> filtered = new ArrayList<>();
         for (ChatMessage message : messages) {
-            if (isUsableContextMessage(message)) {
+            if (isUsableContextMessage(message, excludedRequestId)) {
                 filtered.add(message);
             }
         }
         return filtered;
     }
 
-    private boolean isUsableContextMessage(ChatMessage message) {
+    private boolean isUsableContextMessage(ChatMessage message, String excludedRequestId) {
         if (message.getContent() == null || message.getContent().trim().isEmpty()) {
             return false;
         }
-        String content = message.getContent();
-        return !content.contains("无法连接小V后端")
-                && !content.contains("小V暂时没有生成回答")
-                && !content.contains("小V后端请求失败");
+        return !excludedRequestId.equals(message.getRequestId());
+    }
+
+    private boolean isRetryableAssistantMessage(ChatMessage message) {
+        return message != null
+                && ChatRole.ASSISTANT.equals(message.getRole())
+                && ChatMessageStatus.FAILED.equals(message.getStatus())
+                && message.getRequestId() != null
+                && !message.getRequestId().trim().isEmpty();
+    }
+
+    private void recoverInterruptedMessages(SQLiteDatabase db) {
+        List<ChatMessage> pendingMessages = chatMessageDao.queryPendingAssistantMessages(db);
+        for (ChatMessage message : pendingMessages) {
+            if (!activeAssistantMessageIds.contains(message.getId())) {
+                chatMessageDao.markAssistantMessageFailed(
+                        db,
+                        message.getId(),
+                        INTERRUPTED_MESSAGE,
+                        System.currentTimeMillis()
+                );
+            }
+        }
+    }
+
+    private void endTransactionSafely(SQLiteDatabase db, boolean transactionStarted) {
+        if (db == null || !transactionStarted) {
+            return;
+        }
+        try {
+            db.endTransaction();
+        } catch (Exception exception) {
+            Log.e(TAG, "结束聊天事务失败", exception);
+        }
+    }
+
+    private void notifyChatError(
+            String message,
+            Exception exception,
+            AppCallback<List<ChatMessage>> callback
+    ) {
+        if (exception != null) {
+            Log.e(TAG, message, exception);
+        } else {
+            Log.w(TAG, message);
+        }
+        appExecutors.mainThread(() -> callback.onResult(AppResult.error(message, exception)));
     }
 
     private boolean shouldUseOnlyTaskSnapshot(String question) {
@@ -384,10 +605,29 @@ public class SqliteChatRepository implements ChatRepository {
                     message.getId(),
                     message.getRole(),
                     message.getContent(),
+                    message.getStatus(),
+                    message.getRequestId(),
+                    message.getErrorMessage(),
                     message.getCreatedAt(),
                     message.getUpdatedAt()
             ));
         }
         return copies;
+    }
+
+    private static class ChatTurn {
+        private final long assistantMessageId;
+        private final List<ChatMessage> contextMessages;
+        private final List<ChatMessage> displayMessages;
+
+        ChatTurn(
+                long assistantMessageId,
+                List<ChatMessage> contextMessages,
+                List<ChatMessage> displayMessages
+        ) {
+            this.assistantMessageId = assistantMessageId;
+            this.contextMessages = contextMessages;
+            this.displayMessages = displayMessages;
+        }
     }
 }
