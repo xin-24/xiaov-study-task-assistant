@@ -165,3 +165,235 @@ TextView 的实际换行数只能在布局完成后获取，因此不能在 setT
 - 在提醒保存成功但通知权限被拒绝时，确认页可增加更明确的权限引导按钮。
 - 精确闹钟权限可在 SaveCardResult.needPermission 分支中跳转系统设置。
 - 首页可以增加“总任务 = 待办 + 进行中 + 已完成 + 已结束 + 已取消”的二级说明。
+
+# 后端多模型路由与通知抽取升级
+
+## 修改了哪些文件
+
+- backend/app/core/config.py
+- backend/app/services/llm_router.py
+- backend/app/services/local_chat_responder.py
+- backend/app/services/vivo_llm.py
+- backend/app/services/notice_recognition.py
+- backend/app/services/task_action_service.py
+- backend/app/api/chat.py
+- backend/app/main.py
+- backend/app/schemas/chat.py
+- backend/.env.example
+- backend/README.md
+- backend/tests/test_chat.py
+- backend/tests/test_notice.py
+- backend/tests/test_llm_routing.py
+- backend/tests/test_task_action.py
+- backend/tests/manual_vivo_stream_check.py
+- Android/app/src/main/java/com/example/xiaovtask/service/ask/RemoteAskVService.java
+- Android/app/src/main/java/com/example/xiaovtask/ui/ask/AskVViewModel.java
+- Android/app/src/test/java/com/example/xiaovtask/ui/ask/AskVViewModelTest.java
+- docs/dev-log.md
+- docs/interview-notes.md
+
+## 核心实现流程
+
+1. Android 只上传消息和流式开关，不再传入模型名称。
+2. 后端 LlmRouter 将通知抽取、任务意图和普通对话路由到 Lite + disabled，将规划类对话和通知修复路由到 Pro + enabled。
+3. 通知抽取先解析 Lite 的结构化输出；JSON 或 Pydantic 校验失败时，最多调用一次 Pro 修复。
+4. 大模型网关根据模型协议生成 thinking 或 enable_thinking 参数，按 vivo 部署示例为每次请求附加 UUID `request_id`，复用 HTTP 连接并记录模型、场景、总耗时和首字时间。
+5. 429、5xx、网络异常和空回答视为可重试错误；默认同模型有限重试，开启灾备后改用 Qwen。
+6. 任务变更意图按竞赛文档将 API 定义写入 system，解析 `<APIs>...</APIs>` Function Calling 结果；Android 匹配本地任务并要求用户确认后才执行。
+7. 精确问候由后端本地回复，Android 仅在命中任务变更关键词时调用任务操作解析，避免普通问答发起第二次模型请求。
+
+## 为什么这样设计
+
+模型选择属于服务端运行策略，不应由 Android 版本决定。Lite 关闭思考能降低常规任务的等待时间，Pro 只在结构失败或复杂规划时参与，避免过度调用。通知保留现有日期归一化、置信度处理和用户确认页，模型不成为数据库事实源。
+
+## 如何测试
+
+1. 在 backend 目录执行 `.venv/bin/python -m pytest -q`，25 个测试通过。
+2. 执行 `./gradlew :app:compileDebugJavaWithJavac :app:testDebugUnitTest`，Android 编译与单元测试通过。
+3. 单元测试覆盖普通/规划对话路由、客户端模型字段忽略、Doubao/Qwen 思考参数、UUID `request_id`、Function Calling 解析、可重试错误、Qwen 灾备、Lite 失败升级 Pro 和 Android 任务操作请求筛选。
+4. 使用已配置的 vivo 账号完成真实流式冒烟：Lite + disabled 约 2.97 秒完成，Pro + enabled 约 8.63 秒完成。
+5. 使用“数学作业做完了”完成真实 Function Calling 冒烟，成功解析为 `complete` 和目标“数学作业”。
+
+## 遇到问题如何优化
+
+旧客户端仍可能上传 model 字段，因此 Schema 暂时保留该字段但网关明确忽略，避免客户端绕过路由。流式请求如已输出部分内容则不自动重试，防止用户收到重复回答。
+
+## 后续优化点
+
+- 用真实通知样本建立标注集，统计关键字段准确率和 Pro 升级率。
+- 将调用日志接入时序指标系统，观察首字时间和 P95 耗时。
+- 当生产数据证明有必要时再开启 Qwen 灾备，不为“模型更多”提前增加运维复杂度。
+
+# Android Kotlin 重复类启动修复
+
+## 修改了哪些文件
+
+- Android/app/build.gradle
+- docs/dev-log.md
+- docs/interview-notes.md
+
+## 核心实现流程
+
+1. 通过 `dependencyInsight` 确认 `androidx.activity:activity:1.8.2` 带入 `kotlin-stdlib:1.8.22`。
+2. 确认 Lifecycle 传递依赖的 Coroutines `1.6.4` 同时带入 `kotlin-stdlib-jdk7/jdk8:1.6.21`。
+3. 在 App 依赖中引入 `kotlin-bom:1.8.22`，将 Kotlin 标准库组件统一到 `1.8.22`。
+4. 重新执行重复类检查、Debug APK 构建和单元测试。
+
+## 为什么这样设计
+
+Kotlin 1.8 已把原 `jdk7/jdk8` 包的实现合并进 `kotlin-stdlib`。新版 `stdlib` 与旧版拆分包同时进入 APK 会产生重复 class。用 BOM 在依赖解析阶段统一整组 Kotlin 组件，比全局排除包更稳健，也能保留 AndroidX 的完整传递依赖。
+
+## 如何测试
+
+1. 修复前执行 `./gradlew :app:checkDebugDuplicateClasses --stacktrace`，稳定复现 Kotlin 重复类失败。
+2. 修复后执行 `./gradlew :app:dependencyInsight --configuration debugRuntimeClasspath --dependency org.jetbrains.kotlin:kotlin-stdlib-jdk8`，确认 `1.6.21 -> 1.8.22`。
+3. 执行 `./gradlew :app:checkDebugDuplicateClasses :app:assembleDebug :app:testDebugUnitTest`，38 个任务构建成功。
+
+## 遇到问题如何优化
+
+项目本身是 Java，但 AndroidX 依然会传递引入 Kotlin 运行库，因此不能仅搜索直接依赖。使用 `dependencyInsight` 追踪完整来源后，再选择版本对齐策略。
+
+## 后续优化点
+
+- 升级 AndroidX 时同步检查 Kotlin 依赖树，避免再次出现标准库跨主版本混用。
+- CI 中保留 `checkDebugDuplicateClasses` 和 `assembleDebug` 作为 Android 基础验证。
+
+# 比赛账号注册与 JWT 鉴权
+
+## 修改了哪些文件
+
+- 后端配置与依赖：`backend/requirements.txt`、`backend/.env.example`、`backend/app/core/config.py`、`backend/app/core/security.py`
+- 后端账号持久化：`backend/app/data/auth_database.py`、`backend/app/services/auth_service.py`
+- 后端接口与鉴权依赖：`backend/app/api/auth.py`、`backend/app/api/dependencies.py`、`backend/app/main.py`、`backend/app/schemas/auth.py`
+- 后端测试与说明：`backend/tests/conftest.py`、`backend/tests/test_auth.py`、`backend/README.md`
+- Android 鉴权模型与分层：`AuthSession.java`、`AuthService.java`、`RemoteAuthService.java`、`AuthSessionStore.java`、`AuthHeaderProvider.java`、`AuthRepository.java`、`DefaultAuthRepository.java`
+- Android UI：`AuthActivity.java`、`AuthViewModel.java`、`activity_auth.xml`、`strings.xml`、`AndroidManifest.xml`、`MainActivity.java`
+- Android 网络接入：`BackendUrlProvider.java`、`RemoteAskVService.java`、`RemoteNoticeAnalyzer.java`、`ServiceLocator.java`、`AppConstants.java`
+- Android 校验与构建：`AuthInputValidator.java`、`AuthInputValidatorTest.java`、`Android/app/build.gradle`、`InputFragment.java`
+
+## 核心实现流程
+
+1. 用户使用邀请码、用户名和密码调用 `/api/v1/auth/register`；已有用户调用 `/api/v1/auth/login`。
+2. 后端将用户名规范化为小写，使用 Argon2 保存密码哈希，在独立 `auth.db` 中只保存比赛账号，不上传或保存 Android 本地任务。
+3. 注册或登录成功后，后端签发带 `sub`、`iat`、`exp`、`iss` 的 HS256 JWT，默认有效期 7 天。
+4. FastAPI 在路由注册时为全部 `/ai/*` 接口统一增加 Bearer 鉴权依赖；健康检查和 `/auth/*` 保持公开。
+5. Android 首次启动进入 AuthActivity，通过 AuthViewModel 和 AuthRepository 调用异步 AuthService；成功会把 Token 和过期时间写入私有 SharedPreferences。
+6. RemoteAskVService 和 RemoteNoticeAnalyzer 使用统一 AuthHeaderProvider 注入 `Authorization: Bearer`；收到 401 后清除会话并发送应用内鉴权失效事件，由 MainActivity 返回登录页。
+7. Manifest 关闭应用备份，避免 JWT 随系统备份迁移；当前比赛版限定一个安装实例绑定一个账号，不开放账号切换。
+
+## 为什么这样设计
+
+比赛规模约 20 人，账号写入频率很低，独立 SQLite 足以满足单容器、单 Uvicorn worker 的鉴权需求，不必提前引入 PostgreSQL 或 Redis。密码哈希和 JWT 使用成熟库，避免自己实现密码学。后端在路由层统一鉴权，新增 AI 接口不会因忘记手写校验而裸露。Android 保留 Service、Repository、ViewModel、UI 分层，网络和 SharedPreferences 都不在 Activity 中直接操作，也没有把 Activity Context 缓存在单例中。
+
+## 如何测试
+
+1. 在 `backend` 执行 `.venv/bin/python -m pytest -q`，30 项测试通过；新增测试覆盖邀请码、重复用户名、密码哈希、错误密码、JWT 访问 AI 接口和 `/auth/me`。
+2. 在 `Android` 执行 `./gradlew test lint`，Debug/Release Java 编译、单元测试和 Android Lint 全部通过。
+3. Android 新增纯计算测试，覆盖合法登录、注册缺少邀请码、非法用户名和过短密码。
+4. 手工验收时需要先在 `.env` 配置至少 32 字符的 `JWT_SECRET` 和 `REGISTRATION_INVITE_CODE`，再验证注册后自动进入主页、重启免登录、伪造 Token 返回 401 并回到登录页。
+
+## 遇到问题如何优化
+
+新增 Python 依赖首次安装因受限网络失败，授权下载后完成 PyJWT、pwdlib 和 Argon2 安装。完整 Android Lint 发现动态广播缺少非导出标志，以及原有文件选择代码的持久化权限常量无法被静态分析；分别改用 `ContextCompat.RECEIVER_NOT_EXPORTED` 和明确的只读授权常量后通过。后端测试通过依赖覆盖隔离“原接口行为测试”和“真实鉴权集成测试”，避免每个旧测试重复创建账号。
+
+## 后续优化点
+
+- 服务器 IP 确定后增加 IP SAN 证书和 Android release 信任配置，公网环境不通过 HTTP 传密码和 Token。
+- 增加每用户单请求、全局 AI 并发和登录失败频控；多 worker 时再把频控状态迁移到 Redis。
+- Docker 部署时把 `auth.db` 所在目录挂载为持久化卷，并通过 Secret 注入 JWT 密钥和邀请码。
+- 如未来支持账号切换，必须为本地任务增加账号隔离，或在换号前明确确认并清空本地数据。
+- 比赛后可使用 Android Keystore 进一步保护本地 Token，并增加服务端 Token 撤销与刷新机制。
+
+# Android Release HTTPS 加密传输
+
+## 修改了哪些文件
+
+- `Android/app/build.gradle`
+- `Android/gradle.properties`
+- `Android/app/src/main/AndroidManifest.xml`
+- `Android/app/src/debug/AndroidManifest.xml`
+- `Android/app/src/main/res/xml/network_security_config.xml`
+- `Android/app/src/debug/res/xml/network_security_config.xml`
+- `backend/.gitignore`
+- `backend/README.md`
+- `docs/dev-log.md`
+- `docs/interview-notes.md`
+
+## 核心实现流程
+
+1. 将原来 defaultConfig 中全局共享的三个 HTTP 地址移动到 debug buildType，本地仍支持 adb reverse、Android 模拟器和局域网联调。
+2. release buildType 清空两个开发回退地址，只从 `XIAOV_BACKEND_URL` 接收唯一生产地址，并在 Gradle 配置阶段强制要求 `https://` 前缀。
+3. 未传生产地址时使用不可路由的 TEST-NET 地址 `https://192.0.2.1:8443`，让误构建的 Release 包连接失败，而不是把密码和 JWT 发往旧开发服务。
+4. 主 Manifest 将 `usesCleartextTraffic` 改为 false，并引用 Release Network Security Config；配置只信任系统 CA 且拒绝所有明文流量。
+5. Debug 使用 Manifest 和同名资源覆盖，单独允许 HTTP 和用户安装的调试 CA，不削弱 Release 策略。
+6. 后端文档增加 IP SAN 证书要求、Uvicorn 直接 TLS 启动方式、Release APK 构建命令和自签名证书处理边界。
+
+## 为什么这样设计
+
+比赛开发仍依赖模拟器和局域网 HTTP，若直接全局关闭会破坏现有联调；但正式 APK 不应携带 `127.0.0.1`、`10.0.2.2` 或旧局域网地址。通过 buildType 和资源覆盖隔离环境，Debug 保持效率，Release 同时受到“构建期 URL 校验”和“Android 系统网络策略”两层保护。服务器 IP 尚未确定，因此不写死虚假生产 IP，也不采用信任所有证书的危险实现。
+
+## 如何测试
+
+1. 执行 `./gradlew test lint assembleDebug assembleRelease -PXIAOV_BACKEND_URL=https://203.0.113.10:8443`，93 个 Gradle 任务成功完成。
+2. 检查 Debug BuildConfig，确认仍包含三个 HTTP 开发地址。
+3. 检查 Release BuildConfig，确认仅 `BACKEND_BASE_URL=https://203.0.113.10:8443`，另外两个地址为空。
+4. 检查合并 Manifest，确认 Debug `usesCleartextTraffic=true`、Release `usesCleartextTraffic=false`。
+5. 使用 `-PXIAOV_BACKEND_URL=http://203.0.113.10:8000` 执行 Gradle，确认构建因非 HTTPS 地址被拒绝。
+
+## 遇到问题如何优化
+
+首次构建时 Debug Manifest 与主 Manifest 的 `usesCleartextTraffic` 属性发生合并冲突。Debug 属于明确的高优先级覆盖，因此增加 `tools:replace` 声明后，Manifest Merger 能稳定生成两个不同策略的变体。当前没有真实服务器 IP 和证书，无法进行端到端 TLS 握手测试；代码选择安全失败，并把证书准备步骤留到服务器确定后完成。
+
+## 后续优化点
+
+- 服务器 IP 确定后签发 `subjectAltName=IP:<真实IP>` 的证书，并完成真机 TLS 握手测试。
+- 如果只能使用私有 CA，将 CA 公钥作为 Release 专用 trust anchor 加入 APK；绝不关闭主机名或证书校验。
+- Docker 部署时由 Nginx/Caddy/云负载均衡终止 TLS，并验证 SSE 不被代理缓冲。
+- 建立证书到期提醒和轮换流程，避免比赛期间证书过期。
+
+# 比赛版 AI 请求限流
+
+## 修改了哪些文件
+
+- `backend/app/core/config.py`
+- `backend/app/services/ai_request_limiter.py`
+- `backend/app/api/dependencies.py`
+- `backend/app/main.py`
+- `backend/.env.example`
+- `backend/README.md`
+- `backend/tests/conftest.py`
+- `backend/tests/test_rate_limit.py`
+- `docs/dev-log.md`
+- `docs/interview-notes.md`
+
+## 核心实现流程
+
+1. 用户通过 JWT 鉴权后，FastAPI 的统一 AI 路由依赖使用 userId 向 AiRequestLimiter 申请请求租约。
+2. 限流器在一个线程锁内清理该用户 60 秒滑动窗口之外的时间戳，再依次检查每分钟次数、用户并发和全局并发。
+3. 默认每用户每分钟最多 8 次、每用户同时最多 2 次、单进程全局同时最多 8 次。
+4. 获取租约成功才进入聊天、任务解析、文字识别、OCR 或 ASR 接口；超限直接返回 HTTP 429 和 Retry-After，不调用 vivo 服务。
+5. 普通响应结束或异常退出后在 finally 释放并发名额；SSE 响应通过 yield 依赖把租约保留到流式响应完成。
+6. 服务启动阶段创建限流器，任何小于等于 0 的配置都会使启动失败，避免无效配置静默上线。
+
+## 为什么这样设计
+
+当前比赛约 20 人并计划单容器、单 Uvicorn worker，使用线程安全的进程内状态即可，不需要 Redis。滑动窗口比固定分钟桶更不容易在整点边界瞬间放大流量。项目对任务操作语句会并行调用问答和意图解析，因此用户并发设为 2；若设为 1，会把正常功能误判为滥用。全局并发 8 用于保护共享 vivo AppKey 和上游容量，其余请求快速得到 429，避免在服务器内无限堆积。
+
+## 如何测试
+
+1. 执行 `.venv/bin/python -m pytest -q`，33 项后端测试通过。
+2. 新增测试覆盖滑动窗口达到上限、61 秒后恢复、用户并发上限、全局并发上限、释放租约后恢复，以及 API 返回 429 和 Retry-After。
+3. 执行 `.venv/bin/python -m compileall -q app` 和 `git diff --check`，语法与补丁格式通过。
+4. 执行 Android `./gradlew test lint`，Debug/Release 编译、单元测试和 Lint 通过，确认客户端能继续处理后端错误响应。
+
+## 遇到问题如何优化
+
+最初按通用建议考虑“每用户并发 1”，审查 Android AskVViewModel 后发现任务操作关键词会同时触发 chat 和 parse-action，两者都是合法请求，因此调整为 2。测试使用 FastAPI dependency override 为每个用例提供独立限流器，避免滑动窗口状态跨测试污染。完整回归没有新增失败，仅保留现有 TestClient 第三方弃用警告。
+
+## 后续优化点
+
+- 真实 20 用户压测后根据 vivo 账号上游并发限制调整全局 8 的配置。
+- 增加登录失败频控，降低密码猜测风险；当前限流只覆盖已登录 AI 接口。
+- 增加 429 次数、当前活跃数、等待时间和上游 429 的监控指标。
+- 多 worker 或多容器部署前迁移到 Redis 原子计数或网关限流，不能继续依赖各进程独立内存。
+- 如果需要让 20 人请求都最终执行，可在后续增加有界队列；当前策略是容量满时快速失败。

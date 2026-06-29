@@ -18,6 +18,10 @@ import com.example.xiaovtask.service.ask.AskVService;
 import java.util.List;
 
 public class AskVViewModel {
+    private static final String[] TASK_ACTION_KEYWORDS = {
+            "标记为完成", "做完了", "完成了", "提交了", "交了",
+            "开始做", "开始学", "取消", "不做了", "删除", "删掉"
+    };
     private final ChatRepository chatRepository;
     private final TaskRepository taskRepository;
     private final AskVService askVService;
@@ -70,7 +74,10 @@ public class AskVViewModel {
             return;
         }
         chatRepository.ask(question, messageResult::setValue);
-        // 同时解析任务操作意图
+        if (!shouldParseTaskAction(question)) {
+            return;
+        }
+        // 只有可能改变任务状态时才调用模型解析，普通问答不产生第二次网络请求。
         askVService.parseAction(question, result -> {
             if (result.getStatus() == AppResult.Status.SUCCESS && result.getData() != null) {
                 TaskAction action = result.getData();
@@ -81,6 +88,19 @@ public class AskVViewModel {
                 }
             }
         });
+    }
+
+    static boolean shouldParseTaskAction(String question) {
+        if (question == null) {
+            return false;
+        }
+        String normalizedQuestion = question.trim();
+        for (String keyword : TASK_ACTION_KEYWORDS) {
+            if (normalizedQuestion.contains(keyword)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public void clearMessages() {

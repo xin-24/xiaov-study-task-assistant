@@ -10,6 +10,8 @@ import com.example.xiaovtask.data.local.SubTaskDao;
 import com.example.xiaovtask.data.local.TaskDao;
 import com.example.xiaovtask.data.local.UserProfileDao;
 import com.example.xiaovtask.repository.ChatRepository;
+import com.example.xiaovtask.repository.AuthRepository;
+import com.example.xiaovtask.repository.DefaultAuthRepository;
 import com.example.xiaovtask.repository.FocusRepository;
 import com.example.xiaovtask.repository.NoticeRepository;
 import com.example.xiaovtask.repository.ReminderRepository;
@@ -26,6 +28,10 @@ import com.example.xiaovtask.repository.TaskRepository;
 import com.example.xiaovtask.repository.UserProfileRepository;
 import com.example.xiaovtask.service.ai.NoticeAnalyzer;
 import com.example.xiaovtask.service.ai.RemoteNoticeAnalyzer;
+import com.example.xiaovtask.service.auth.AuthHeaderProvider;
+import com.example.xiaovtask.service.auth.AuthService;
+import com.example.xiaovtask.service.auth.AuthSessionStore;
+import com.example.xiaovtask.service.auth.RemoteAuthService;
 import com.example.xiaovtask.service.ask.AskVService;
 import com.example.xiaovtask.service.ask.RemoteAskVService;
 import com.example.xiaovtask.service.ask.DefaultProactiveMessageGenerator;
@@ -38,6 +44,7 @@ import com.example.xiaovtask.service.planning.RuleBasedPlanningAdvisor;
 import com.example.xiaovtask.service.reminder.AlarmReminderScheduler;
 import com.example.xiaovtask.service.reminder.ReminderScheduler;
 import com.example.xiaovtask.util.AppExecutors;
+import com.example.xiaovtask.util.BackendUrlProvider;
 import com.example.xiaovtask.util.TaskRiskCalculator;
 import com.example.xiaovtask.util.ConflictDetector;
 import com.example.xiaovtask.util.TimeSlotFinder;
@@ -65,6 +72,11 @@ public final class ServiceLocator {
     private static NoticeRepository noticeRepository;
     private static ReminderScheduler reminderScheduler;
     private static AskVService askVService;
+    private static AuthService authService;
+    private static AuthSessionStore authSessionStore;
+    private static AuthHeaderProvider authHeaderProvider;
+    private static AuthRepository authRepository;
+    private static BackendUrlProvider backendUrlProvider;
     private static PlanningAdvisor planningAdvisor;
     private static PlanManager planManager;
     private static ProactiveMessageGenerator proactiveMessageGenerator;
@@ -193,7 +205,11 @@ public final class ServiceLocator {
     public static synchronized AskVService provideAskVService() {
         ensureInitialized();
         if (askVService == null) {
-            askVService = new RemoteAskVService(provideAppExecutors());
+            askVService = new RemoteAskVService(
+                    provideAppExecutors(),
+                    provideBackendUrlProvider(),
+                    provideAuthHeaderProvider()
+            );
         }
         return askVService;
     }
@@ -251,6 +267,18 @@ public final class ServiceLocator {
         return userProfileRepository;
     }
 
+    public static synchronized AuthRepository provideAuthRepository() {
+        ensureInitialized();
+        if (authRepository == null) {
+            authRepository = new DefaultAuthRepository(
+                    provideAuthService(),
+                    provideAuthSessionStore(),
+                    provideAppExecutors()
+            );
+        }
+        return authRepository;
+    }
+
     private static synchronized DBHelper provideDBHelper() {
         ensureInitialized();
         if (dbHelper == null) {
@@ -303,9 +331,46 @@ public final class ServiceLocator {
 
     private static synchronized NoticeAnalyzer provideNoticeAnalyzer() {
         if (noticeAnalyzer == null) {
-            noticeAnalyzer = new RemoteNoticeAnalyzer(appContext, provideAppExecutors());
+            noticeAnalyzer = new RemoteNoticeAnalyzer(
+                    appContext,
+                    provideAppExecutors(),
+                    provideBackendUrlProvider(),
+                    provideAuthHeaderProvider()
+            );
         }
         return noticeAnalyzer;
+    }
+
+    private static synchronized AuthService provideAuthService() {
+        if (authService == null) {
+            authService = new RemoteAuthService(
+                    appContext,
+                    provideAppExecutors(),
+                    provideBackendUrlProvider()
+            );
+        }
+        return authService;
+    }
+
+    private static synchronized AuthSessionStore provideAuthSessionStore() {
+        if (authSessionStore == null) {
+            authSessionStore = new AuthSessionStore(appContext);
+        }
+        return authSessionStore;
+    }
+
+    private static synchronized AuthHeaderProvider provideAuthHeaderProvider() {
+        if (authHeaderProvider == null) {
+            authHeaderProvider = new AuthHeaderProvider(appContext, provideAuthSessionStore());
+        }
+        return authHeaderProvider;
+    }
+
+    private static synchronized BackendUrlProvider provideBackendUrlProvider() {
+        if (backendUrlProvider == null) {
+            backendUrlProvider = new BackendUrlProvider();
+        }
+        return backendUrlProvider;
     }
 
     private static void ensureInitialized() {

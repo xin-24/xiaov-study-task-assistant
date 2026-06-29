@@ -5,12 +5,13 @@ import android.net.Uri;
 import android.util.Log;
 import android.webkit.MimeTypeMap;
 
-import com.example.xiaovtask.BuildConfig;
 import com.example.xiaovtask.common.AppCallback;
 import com.example.xiaovtask.common.AppResult;
 import com.example.xiaovtask.constant.AppConstants;
 import com.example.xiaovtask.model.RecognitionResult;
+import com.example.xiaovtask.service.auth.AuthHeaderProvider;
 import com.example.xiaovtask.util.AppExecutors;
+import com.example.xiaovtask.util.BackendUrlProvider;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -38,6 +39,8 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
 
     private final AppExecutors appExecutors;
     private final Context appContext;
+    private final BackendUrlProvider backendUrlProvider;
+    private final AuthHeaderProvider authHeaderProvider;
     private final List<String> recognizeTextUrls;
     private final List<String> recognizeImageUrls;
     private final List<String> recognizeAudioUrls;
@@ -48,9 +51,16 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
             "\\d{1,2}\\s*[:：]\\s*\\d{1,2}|\\d{1,2}\\s*(点|时)"
     );
 
-    public RemoteNoticeAnalyzer(Context context, AppExecutors appExecutors) {
+    public RemoteNoticeAnalyzer(
+            Context context,
+            AppExecutors appExecutors,
+            BackendUrlProvider backendUrlProvider,
+            AuthHeaderProvider authHeaderProvider
+    ) {
         this.appExecutors = appExecutors;
         this.appContext = context.getApplicationContext();
+        this.backendUrlProvider = backendUrlProvider;
+        this.authHeaderProvider = authHeaderProvider;
         this.recognizeTextUrls = buildRecognizeUrls(AppConstants.NOTICE_RECOGNIZE_PATH);
         this.recognizeImageUrls = buildRecognizeUrls(AppConstants.NOTICE_RECOGNIZE_IMAGE_PATH);
         this.recognizeAudioUrls = buildRecognizeUrls(AppConstants.NOTICE_RECOGNIZE_AUDIO_PATH);
@@ -149,9 +159,11 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
             connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             connection.setRequestProperty("Accept", "application/json");
+            authHeaderProvider.applyTo(connection);
 
             writeBody(connection, buildRequestBody(rawText));
             int responseCode = connection.getResponseCode();
+            authHeaderProvider.handleResponseCode(responseCode);
             String responseBody = readBody(responseCode >= 200 && responseCode < 300
                     ? connection.getInputStream()
                     : connection.getErrorStream());
@@ -186,9 +198,11 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
             connection.setChunkedStreamingMode(0);
             connection.setRequestProperty("Content-Type", resolveImageContentType(imageUri));
             connection.setRequestProperty("Accept", "application/json");
+            authHeaderProvider.applyTo(connection);
 
             writeImageBody(connection, imageUri);
             int responseCode = connection.getResponseCode();
+            authHeaderProvider.handleResponseCode(responseCode);
             String responseBody = readBody(responseCode >= 200 && responseCode < 300
                     ? connection.getInputStream()
                     : connection.getErrorStream());
@@ -223,9 +237,11 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
             connection.setChunkedStreamingMode(0);
             connection.setRequestProperty("Content-Type", resolveAudioContentType(audioUri));
             connection.setRequestProperty("Accept", "application/json");
+            authHeaderProvider.applyTo(connection);
 
             writeImageBody(connection, audioUri); // reuse same body writing logic
             int responseCode = connection.getResponseCode();
+            authHeaderProvider.handleResponseCode(responseCode);
             String responseBody = readBody(responseCode >= 200 && responseCode < 300
                     ? connection.getInputStream()
                     : connection.getErrorStream());
@@ -260,23 +276,7 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
     }
 
     private List<String> buildRecognizeUrls(String path) {
-        List<String> urls = new ArrayList<>();
-        addRecognizeUrl(urls, BuildConfig.BACKEND_REVERSE_BASE_URL, path);
-        addRecognizeUrl(urls, BuildConfig.BACKEND_BASE_URL, path);
-        addRecognizeUrl(urls, BuildConfig.BACKEND_LAN_BASE_URL, path);
-        return urls;
-    }
-
-    private void addRecognizeUrl(List<String> urls, String baseUrl, String path) {
-        if (baseUrl == null || baseUrl.trim().isEmpty()) {
-            return;
-        }
-        String recognizeUrl = baseUrl.trim()
-                + AppConstants.API_PREFIX
-                + path;
-        if (!urls.contains(recognizeUrl)) {
-            urls.add(recognizeUrl);
-        }
+        return backendUrlProvider.buildUrls(path);
     }
 
     private String buildRequestBody(String rawText) throws Exception {

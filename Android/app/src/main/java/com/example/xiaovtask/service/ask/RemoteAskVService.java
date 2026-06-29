@@ -2,14 +2,15 @@ package com.example.xiaovtask.service.ask;
 
 import android.util.Log;
 
-import com.example.xiaovtask.BuildConfig;
 import com.example.xiaovtask.common.AppCallback;
 import com.example.xiaovtask.common.AppResult;
 import com.example.xiaovtask.constant.ChatRole;
 import com.example.xiaovtask.constant.AppConstants;
 import com.example.xiaovtask.model.ChatMessage;
 import com.example.xiaovtask.model.TaskAction;
+import com.example.xiaovtask.service.auth.AuthHeaderProvider;
 import com.example.xiaovtask.util.AppExecutors;
+import com.example.xiaovtask.util.BackendUrlProvider;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -22,7 +23,6 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -32,17 +32,24 @@ public class RemoteAskVService implements AskVService {
     private static final String TAG = "RemoteAskVService";
     private static final int CONNECT_TIMEOUT_MS = 15_000;
     private static final int READ_TIMEOUT_MS = 60_000;
-    private static final String DEFAULT_MODEL = "Volc-DeepSeek-V3.2";
     private static final String SYSTEM_PROMPT =
             "你是小V学习任务官，回答要围绕学习任务、截止时间、任务拆解和提醒建议。"
                     + "请使用适合手机聊天界面的简洁中文，不要输出Markdown标记，"
                     + "不要使用**加粗**、#标题、代码块或表格；需要分点时使用短句和编号。";
 
     private final AppExecutors appExecutors;
+    private final BackendUrlProvider backendUrlProvider;
+    private final AuthHeaderProvider authHeaderProvider;
     private final List<String> chatUrls;
 
-    public RemoteAskVService(AppExecutors appExecutors) {
+    public RemoteAskVService(
+            AppExecutors appExecutors,
+            BackendUrlProvider backendUrlProvider,
+            AuthHeaderProvider authHeaderProvider
+    ) {
         this.appExecutors = appExecutors;
+        this.backendUrlProvider = backendUrlProvider;
+        this.authHeaderProvider = authHeaderProvider;
         this.chatUrls = buildChatUrls();
     }
 
@@ -91,10 +98,12 @@ public class RemoteAskVService implements AskVService {
             connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             connection.setRequestProperty("Accept", "application/json");
+            authHeaderProvider.applyTo(connection);
 
             String body = new JSONObject().put("message", userMessage).toString();
             writeBody(connection, body);
             int responseCode = connection.getResponseCode();
+            authHeaderProvider.handleResponseCode(responseCode);
             String responseBody = readBody(responseCode >= 200 && responseCode < 300
                     ? connection.getInputStream()
                     : connection.getErrorStream());
@@ -127,21 +136,7 @@ public class RemoteAskVService implements AskVService {
     }
 
     private List<String> buildActionUrls() {
-        List<String> urls = new ArrayList<>();
-        addActionUrl(urls, BuildConfig.BACKEND_REVERSE_BASE_URL);
-        addActionUrl(urls, BuildConfig.BACKEND_BASE_URL);
-        addActionUrl(urls, BuildConfig.BACKEND_LAN_BASE_URL);
-        return urls;
-    }
-
-    private void addActionUrl(List<String> urls, String baseUrl) {
-        if (baseUrl == null || baseUrl.trim().isEmpty()) {
-            return;
-        }
-        String url = baseUrl.trim() + AppConstants.API_PREFIX + AppConstants.TASK_ACTION_PARSE_PATH;
-        if (!urls.contains(url)) {
-            urls.add(url);
-        }
+        return backendUrlProvider.buildUrls(AppConstants.TASK_ACTION_PARSE_PATH);
     }
 
     private void requestAnswer(List<ChatMessage> messages, AppCallback<String> callback) {
@@ -179,9 +174,11 @@ public class RemoteAskVService implements AskVService {
             connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             connection.setRequestProperty("Accept", "application/json");
+            authHeaderProvider.applyTo(connection);
 
             writeBody(connection, buildRequestBody(messages));
             int responseCode = connection.getResponseCode();
+            authHeaderProvider.handleResponseCode(responseCode);
             if (responseCode >= 200 && responseCode < 300) {
                 readStreamBody(connection.getInputStream(), callback);
                 return true;
@@ -198,23 +195,7 @@ public class RemoteAskVService implements AskVService {
     }
 
     private List<String> buildChatUrls() {
-        List<String> urls = new ArrayList<>();
-        addChatUrl(urls, BuildConfig.BACKEND_REVERSE_BASE_URL);
-        addChatUrl(urls, BuildConfig.BACKEND_BASE_URL);
-        addChatUrl(urls, BuildConfig.BACKEND_LAN_BASE_URL);
-        return urls;
-    }
-
-    private void addChatUrl(List<String> urls, String baseUrl) {
-        if (baseUrl == null || baseUrl.trim().isEmpty()) {
-            return;
-        }
-        String chatUrl = baseUrl.trim()
-                + AppConstants.API_PREFIX
-                + AppConstants.ASK_V_CHAT_STREAM_PATH;
-        if (!urls.contains(chatUrl)) {
-            urls.add(chatUrl);
-        }
+        return backendUrlProvider.buildUrls(AppConstants.ASK_V_CHAT_STREAM_PATH);
     }
 
     private String buildRequestBody(List<ChatMessage> chatMessages) throws Exception {
@@ -240,7 +221,6 @@ public class RemoteAskVService implements AskVService {
         }
         return new JSONObject()
                 .put("messages", messages)
-                .put("model", DEFAULT_MODEL)
                 .put("stream", true)
                 .toString();
     }

@@ -3,10 +3,13 @@ package com.example.xiaovtask.ui.main;
 import android.Manifest;
 import android.app.Fragment;
 import android.app.FragmentTransaction;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
-import android.os.Build;
 import android.os.Bundle;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -14,8 +17,11 @@ import android.widget.Toast;
 import androidx.activity.ComponentActivity;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.core.content.ContextCompat;
 
 import com.example.xiaovtask.R;
+import com.example.xiaovtask.constant.AppConstants;
+import com.example.xiaovtask.ui.auth.AuthActivity;
 import com.example.xiaovtask.ui.ask.AskVFragment;
 import com.example.xiaovtask.ui.confirm.ConfirmFragment;
 import com.example.xiaovtask.ui.home.HomeFragment;
@@ -31,6 +37,15 @@ public class MainActivity extends ComponentActivity {
     private TextView askVNav;
     private TextView mineNav;
     private ActivityResultLauncher<String> notificationPermissionLauncher;
+    private boolean authReceiverRegistered;
+    private final BroadcastReceiver authExpiredReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (AppConstants.ACTION_AUTH_EXPIRED.equals(intent.getAction())) {
+                openAuthPage();
+            }
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -43,6 +58,28 @@ public class MainActivity extends ComponentActivity {
         if (savedInstanceState == null) {
             showFragment(new HomeFragment(), R.id.navHome);
         }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        IntentFilter filter = new IntentFilter(AppConstants.ACTION_AUTH_EXPIRED);
+        ContextCompat.registerReceiver(
+                this,
+                authExpiredReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+        );
+        authReceiverRegistered = true;
+    }
+
+    @Override
+    protected void onStop() {
+        if (authReceiverRegistered) {
+            unregisterReceiver(authExpiredReceiver);
+            authReceiverRegistered = false;
+        }
+        super.onStop();
     }
 
     private void setupNotificationPermissionLauncher() {
@@ -61,7 +98,7 @@ public class MainActivity extends ComponentActivity {
     }
 
     private void requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
             return;
         }
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
@@ -99,6 +136,14 @@ public class MainActivity extends ComponentActivity {
 
     public void openAskVPage() {
         showFragment(new AskVFragment(), R.id.navAskV);
+    }
+
+    private void openAuthPage() {
+        Intent intent = new Intent(this, AuthActivity.class);
+        intent.putExtra(AppConstants.EXTRA_AUTH_EXPIRED, true);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        startActivity(intent);
+        finish();
     }
 
     private void showFragment(Fragment fragment, int selectedNavId) {

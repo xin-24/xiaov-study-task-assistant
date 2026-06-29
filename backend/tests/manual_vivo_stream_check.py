@@ -2,6 +2,7 @@ import asyncio
 import json
 import sys
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,8 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from app.core.config import settings  # noqa: E402
+
+PROFILE = sys.argv[1].strip().lower() if len(sys.argv) > 1 else "fast"
 
 
 def mask_secret(value: str) -> str:
@@ -41,6 +44,7 @@ def build_headers() -> dict[str, str]:
 
 
 def build_payload() -> dict[str, Any]:
+    use_reasoning = PROFILE == "reasoning"
     return {
         "messages": [
             {
@@ -52,8 +56,9 @@ def build_payload() -> dict[str, Any]:
                 "content": "hello，请用一句中文回复我。",
             },
         ],
-        "model": settings.vivo_ai_model,
+        "model": settings.vivo_ai_reasoning_model if use_reasoning else settings.vivo_ai_fast_model,
         "stream": True,
+        "thinking": {"type": "enabled" if use_reasoning else "disabled"},
     }
 
 
@@ -82,10 +87,14 @@ def extract_stream_content(line: str) -> str:
 
 
 async def main() -> int:
+    if PROFILE not in {"fast", "reasoning"}:
+        print("错误：profile 只能是 fast 或 reasoning。")
+        return 5
     print("读取配置：")
     print(f"- VIVO_APP_ID: {mask_secret(settings.vivo_app_id)}")
     print(f"- VIVO_APP_KEY: {mask_secret(settings.vivo_app_key)}")
-    print(f"- VIVO_AI_MODEL: {settings.vivo_ai_model}")
+    print(f"- PROFILE: {PROFILE}")
+    print(f"- MODEL: {build_payload()['model']}")
     print(f"- API: {chat_url()}")
 
     if not settings.vivo_app_key:
@@ -101,6 +110,7 @@ async def main() -> int:
                 "POST",
                 chat_url(),
                 headers=build_headers(),
+                params={"request_id": str(uuid.uuid4())},
                 json=build_payload(),
             ) as response:
                 if response.status_code >= 400:

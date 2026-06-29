@@ -5,9 +5,9 @@ from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 
-from app.core.config import settings
 from app.schemas.chat import ChatCompletionRequest, ChatMessage
 from app.schemas.notice import NoticeRecognitionResponse
+from app.services.llm_router import LlmUseCase
 from app.services.vivo_llm import VivoLlmService
 from app.services.vivo_ocr import VivoOcrService
 
@@ -17,7 +17,7 @@ class NoticeRecognitionError(RuntimeError):
 
 
 class NoticeRecognitionService:
-    """Use one LLM call to convert raw notice text into the client task-card shape."""
+    """Extract a task card with Lite first and repair invalid structure with Pro once."""
 
     timezone = ZoneInfo("Asia/Shanghai")
     chinese_number_map = {
@@ -53,11 +53,17 @@ class NoticeRecognitionService:
     }
 
     async def recognize(self, raw_text: str, source_type: str = "文字输入通知") -> NoticeRecognitionResponse:
-        content = await self._request_model(raw_text)
-        payload = self._parse_json_object(content)
-        payload["raw_text"] = raw_text
-        payload["source_type"] = source_type
-        return self._build_response(payload)
+        primary_content = await self._request_model(raw_text, LlmUseCase.NOTICE_EXTRACTION)
+        try:
+            return self._parse_response(primary_content, raw_text, source_type)
+        except NoticeRecognitionError as primary_error:
+            repaired_content = await self._request_model(raw_text, LlmUseCase.NOTICE_REPAIR)
+            try:
+                return self._parse_response(repaired_content, raw_text, source_type)
+            except NoticeRecognitionError as repair_error:
+                raise NoticeRecognitionError(
+                    f"Lite与Pro均未返回有效任务字段：{repair_error}"
+                ) from primary_error
 
     async def recognize_image(self, image_bytes: bytes, _content_type: str) -> NoticeRecognitionResponse:
         raw_text = (await self._request_ocr_text(image_bytes)).strip()
@@ -65,7 +71,7 @@ class NoticeRecognitionService:
             raise NoticeRecognitionError("OCR没有从图片中识别出通知文本")
         return await self.recognize(raw_text, source_type="图片通知（OCR截图）")
 
-    async def _request_model(self, raw_text: str) -> str:
+    async def _request_model(self, raw_text: str, use_case: LlmUseCase) -> str:
         service = VivoLlmService()
         response = await service.chat(
             ChatCompletionRequest(
@@ -73,11 +79,23 @@ class NoticeRecognitionService:
                     ChatMessage(role="system", content=self._build_system_prompt()),
                     ChatMessage(role="user", content=raw_text.strip()),
                 ],
-                model=settings.vivo_ai_model,
                 stream=False,
-            )
+            ),
+            use_case,
+            allow_retry=False,
         )
         return response.content
+
+    def _parse_response(
+            self,
+            content: str,
+            raw_text: str,
+            source_type: str,
+    ) -> NoticeRecognitionResponse:
+        payload = self._parse_json_object(content)
+        payload["raw_text"] = raw_text
+        payload["source_type"] = source_type
+        return self._build_response(payload)
 
     async def _request_ocr_text(self, image_bytes: bytes) -> str:
         return await VivoOcrService().recognize_text(image_bytes)
@@ -119,11 +137,14 @@ class NoticeRecognitionService:
             text = re.sub(r"```$", "", text).strip()
         try:
             parsed = json.loads(text)
-        except json.JSONDecodeError:
+        except json.JSONDecodeError as direct_error:
             match = re.search(r"\{.*\}", text, re.DOTALL)
             if not match:
-                raise NoticeRecognitionError("大模型没有返回JSON对象")
-            parsed = json.loads(match.group(0))
+                raise NoticeRecognitionError("大模型没有返回JSON对象") from direct_error
+            try:
+                parsed = json.loads(match.group(0))
+            except json.JSONDecodeError as embedded_error:
+                raise NoticeRecognitionError("大模型返回的JSON格式不合法") from embedded_error
         if not isinstance(parsed, dict):
             raise NoticeRecognitionError("大模型返回的不是JSON对象")
         return parsed

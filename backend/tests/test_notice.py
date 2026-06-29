@@ -4,11 +4,12 @@ from zoneinfo import ZoneInfo
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.services.llm_router import LlmUseCase
 from app.services.notice_recognition import NoticeRecognitionService
 
 
 def test_notice_recognition_extracts_task_fields(monkeypatch) -> None:
-    async def fake_request_model(self, raw_text: str) -> str:
+    async def fake_request_model(self, raw_text: str, use_case: LlmUseCase) -> str:
         return """
         {
           "title": "提交数据结构课程设计报告",
@@ -45,7 +46,7 @@ def test_notice_recognition_extracts_task_fields(monkeypatch) -> None:
 
 
 def test_notice_recognition_normalizes_relative_deadline(monkeypatch) -> None:
-    async def fake_request_model(self, raw_text: str) -> str:
+    async def fake_request_model(self, raw_text: str, use_case: LlmUseCase) -> str:
         return """
         {
           "title": "完成数学作业",
@@ -76,7 +77,7 @@ def test_notice_recognition_normalizes_relative_deadline(monkeypatch) -> None:
 
 
 def test_notice_recognition_flags_missing_time_and_submit_entry(monkeypatch) -> None:
-    async def fake_request_model(self, raw_text: str) -> str:
+    async def fake_request_model(self, raw_text: str, use_case: LlmUseCase) -> str:
         return """
         {
           "title": "提交实验报告",
@@ -115,7 +116,7 @@ def test_notice_image_recognition_extracts_task_fields(monkeypatch) -> None:
         assert image_bytes == b"fake-image"
         return "请在2026年6月20日下午6点前提交数据结构课程设计报告，提前2小时提醒。"
 
-    async def fake_request_model(self, raw_text: str) -> str:
+    async def fake_request_model(self, raw_text: str, use_case: LlmUseCase) -> str:
         assert raw_text == "请在2026年6月20日下午6点前提交数据结构课程设计报告，提前2小时提醒。"
         return """
         {
@@ -163,7 +164,7 @@ def test_notice_image_recognition_rejects_non_image() -> None:
 
 
 def test_notice_recognition_rejects_invalid_model_json(monkeypatch) -> None:
-    async def fake_request_model(self, raw_text: str) -> str:
+    async def fake_request_model(self, raw_text: str, use_case: LlmUseCase) -> str:
         return "我觉得这个任务挺重要的"
 
     monkeypatch.setattr(NoticeRecognitionService, "_request_model", fake_request_model)
@@ -176,3 +177,34 @@ def test_notice_recognition_rejects_invalid_model_json(monkeypatch) -> None:
 
     assert response.status_code == 502
     assert "JSON" in response.json()["detail"]
+
+
+def test_notice_recognition_upgrades_invalid_lite_output_to_pro(monkeypatch) -> None:
+    use_cases: list[LlmUseCase] = []
+
+    async def fake_request_model(self, raw_text: str, use_case: LlmUseCase) -> str:
+        use_cases.append(use_case)
+        if use_case == LlmUseCase.NOTICE_EXTRACTION:
+            return "这不是JSON"
+        return """
+        {
+          "title": "提交英语作文",
+          "subject": "英语",
+          "deadline_text": "2026年6月30日20:00",
+          "deadline": 1782820800000,
+          "reminder_before_minutes": 30,
+          "suggested_subtasks": ["完成初稿", "检查语法", "提交"]
+        }
+        """
+
+    monkeypatch.setattr(NoticeRecognitionService, "_request_model", fake_request_model)
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/v1/ai/notice/recognize",
+        json={"raw_text": "请6月30日晚8点前提交英语作文"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["title"] == "提交英语作文"
+    assert use_cases == [LlmUseCase.NOTICE_EXTRACTION, LlmUseCase.NOTICE_REPAIR]

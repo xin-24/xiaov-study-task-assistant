@@ -201,6 +201,21 @@
     <string name="ask_clear_cancel">取消</string>
     <string name="permission_granted">已开启</string>
     <string name="permission_denied">未开启</string>
+    <string name="auth_title">登录小V</string>
+    <string name="auth_description">比赛账号仅用于验证身份，学习任务仍只保存在当前手机</string>
+    <string name="auth_username_hint">用户名（3–32位字母、数字或下划线）</string>
+    <string name="auth_password_hint">密码（至少8位）</string>
+    <string name="auth_invite_hint">邀请码（仅注册时需要）</string>
+    <string name="auth_login">登录</string>
+    <string name="auth_register">使用邀请码注册</string>
+    <string name="auth_local_data_hint">同一安装实例只绑定一个比赛账号，暂不支持账号切换</string>
+    <string name="auth_username_invalid">用户名应为3–32位字母、数字或下划线</string>
+    <string name="auth_password_invalid">密码长度应为8–128位</string>
+    <string name="auth_invite_required">注册时请输入邀请码</string>
+    <string name="auth_request_error">无法生成登录请求，请重试</string>
+    <string name="auth_backend_unreachable">无法连接鉴权后端，请确认服务已启动</string>
+    <string name="auth_http_error">鉴权请求失败，HTTP %1$d</string>
+    <string name="auth_session_expired">登录已过期，请重新登录</string>
     <string name="notification_permission_denied_hint">未开启通知权限，提醒会保存但无法弹出系统通知</string>
     <string name="mine_info_format">项目名称：%1$s
 当前版本：%2$s

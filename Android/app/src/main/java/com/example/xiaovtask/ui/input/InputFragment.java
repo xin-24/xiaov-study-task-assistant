@@ -117,7 +117,10 @@ public class InputFragment extends Fragment {
             return;
         }
         try {
-            getActivity().getContentResolver().takePersistableUriPermission(imageUri, flags);
+            getActivity().getContentResolver().takePersistableUriPermission(
+                    imageUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+            );
         } catch (SecurityException ignored) {
             // Temporary read permission is enough for the immediate upload.
         }
