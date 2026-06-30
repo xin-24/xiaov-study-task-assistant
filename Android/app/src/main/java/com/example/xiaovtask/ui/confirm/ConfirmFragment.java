@@ -317,7 +317,16 @@ public class ConfirmFragment extends Fragment {
         progressBar.setVisibility(View.GONE);
         saveButton.setEnabled(true);
         if (result.getStatus() == AppResult.Status.SUCCESS) {
-            Toast.makeText(getActivity(), result.getData().getMessage(), Toast.LENGTH_SHORT).show();
+            SaveCardResult saveData = result.getData();
+            if (saveData != null && saveData.isNeedPermission()) {
+                ((MainActivity) getActivity()).requestReminderPermission(
+                        saveData.getPermissionToRequest()
+                );
+            }
+            String message = saveData == null || saveData.getMessage() == null
+                    ? getString(R.string.confirm_save_error)
+                    : saveData.getMessage();
+            Toast.makeText(getActivity(), message, Toast.LENGTH_SHORT).show();
             ((MainActivity) getActivity()).openTaskPage();
             return;
         }

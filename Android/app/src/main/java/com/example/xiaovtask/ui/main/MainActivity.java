@@ -10,7 +10,10 @@ import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Bundle;
+import android.provider.Settings;
+import android.util.Log;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -29,6 +32,9 @@ import com.example.xiaovtask.ui.input.InputFragment;
 import com.example.xiaovtask.ui.mine.MineFragment;
 import com.example.xiaovtask.ui.task.TaskFragment;
 import com.example.xiaovtask.model.RecognitionResult;
+import com.example.xiaovtask.common.AppResult;
+import com.example.xiaovtask.di.ServiceLocator;
+import com.example.xiaovtask.util.PermissionUtil;
 
 @SuppressWarnings("deprecation")
 public class MainActivity extends ComponentActivity {
@@ -37,6 +43,7 @@ public class MainActivity extends ComponentActivity {
     private TextView askVNav;
     private TextView mineNav;
     private ActivityResultLauncher<String> notificationPermissionLauncher;
+    private ActivityResultLauncher<Intent> reminderSettingsLauncher;
     private boolean authReceiverRegistered;
     private final BroadcastReceiver authExpiredReceiver = new BroadcastReceiver() {
         @Override
@@ -50,11 +57,12 @@ public class MainActivity extends ComponentActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setupNotificationPermissionLauncher();
+        setupReminderPermissionLaunchers();
         setContentView(R.layout.activity_main);
         bindViews();
         setupNavigation();
         requestNotificationPermissionIfNeeded();
+        restoreFutureReminders();
         if (savedInstanceState == null) {
             showFragment(new HomeFragment(), R.id.navHome);
         }
@@ -82,14 +90,31 @@ public class MainActivity extends ComponentActivity {
         super.onStop();
     }
 
-    private void setupNotificationPermissionLauncher() {
+    private void setupReminderPermissionLaunchers() {
         notificationPermissionLauncher = registerForActivityResult(
                 new ActivityResultContracts.RequestPermission(),
                 isGranted -> {
-                    if (!Boolean.TRUE.equals(isGranted)) {
+                    if (Boolean.TRUE.equals(isGranted)) {
+                        restoreFutureReminders();
+                    } else {
                         Toast.makeText(
                                 this,
                                 R.string.notification_permission_denied_hint,
+                                Toast.LENGTH_SHORT
+                        ).show();
+                    }
+                }
+        );
+        reminderSettingsLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(),
+                result -> {
+                    if (PermissionUtil.canShowNotifications(this)
+                            && PermissionUtil.canScheduleExactAlarms(this)) {
+                        restoreFutureReminders();
+                    } else {
+                        Toast.makeText(
+                                this,
+                                R.string.reminder_permission_still_missing,
                                 Toast.LENGTH_SHORT
                         ).show();
                     }
@@ -106,6 +131,46 @@ public class MainActivity extends ComponentActivity {
             return;
         }
         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+    }
+
+    public void requestReminderPermission(String permissionToRequest) {
+        if (permissionToRequest == null || permissionToRequest.trim().isEmpty()) {
+            Toast.makeText(this, R.string.reminder_settings_unavailable, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (Manifest.permission.POST_NOTIFICATIONS.equals(permissionToRequest)) {
+            requestNotificationPermissionIfNeeded();
+            return;
+        }
+        Intent intent;
+        if (AppConstants.ACTION_APP_NOTIFICATION_SETTINGS.equals(permissionToRequest)
+                && android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O) {
+            intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            intent.setData(Uri.parse("package:" + getPackageName()));
+        } else if (AppConstants.ACTION_APP_NOTIFICATION_SETTINGS.equals(permissionToRequest)) {
+            intent = new Intent(permissionToRequest);
+            intent.putExtra(AppConstants.EXTRA_APP_PACKAGE, getPackageName());
+        } else {
+            intent = new Intent(permissionToRequest);
+            intent.setData(Uri.parse("package:" + getPackageName()));
+        }
+        try {
+            reminderSettingsLauncher.launch(intent);
+        } catch (Exception exception) {
+            Log.e(AppConstants.TAG, "无法打开提醒权限设置", exception);
+            Toast.makeText(this, R.string.reminder_settings_unavailable, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void restoreFutureReminders() {
+        ServiceLocator.provideAppExecutors().networkIO(() ->
+                ServiceLocator.provideReminderRestoreCoordinator()
+                        .restoreFutureReminders(result -> {
+                            if (result.getStatus() == AppResult.Status.ERROR) {
+                                Log.e(AppConstants.TAG, "应用启动恢复提醒失败", result.getThrowable());
+                            }
+                        })
+        );
     }
 
     private void bindViews() {

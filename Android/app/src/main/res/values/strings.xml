@@ -149,6 +149,8 @@
     <string name="input_sample_notice">明天下午5点前完成数学练习册第3页，记得提前提醒。</string>
     <string name="analyze_notice">识别通知</string>
     <string name="upload_notice_image">上传通知图片</string>
+    <string name="voice_input_audio_file">🎤 语音输入（PCM/WAV，最长60秒）</string>
+    <string name="select_asr_audio">选择16kHz、16bit、单声道语音文件</string>
     <string name="input_analyze_error">通知识别失败</string>
     <string name="confirm_page_title">识别确认</string>
     <string name="confirm_page_description">请核对识别结果。上方是从文字或图片中识别出的原始内容，下方是即将保存为任务卡的字段。</string>
@@ -217,6 +219,28 @@
     <string name="auth_http_error">鉴权请求失败，HTTP %1$d</string>
     <string name="auth_session_expired">登录已过期，请重新登录</string>
     <string name="notification_permission_denied_hint">未开启通知权限，提醒会保存但无法弹出系统通知</string>
+    <string name="reminder_permission_still_missing">提醒权限仍未完整开启，待办已保存，可稍后在“我的”中检查</string>
+    <string name="reminder_settings_unavailable">无法打开系统提醒设置，请手动在应用设置中开启</string>
+    <string name="reminder_service_unavailable">设备提醒服务不可用</string>
+    <string name="reminder_notification_permission_required">需要开启通知权限后才能设置提醒</string>
+    <string name="reminder_notifications_disabled">系统通知已关闭，请在设置中允许小V发送通知</string>
+    <string name="reminder_exact_alarm_required">需要开启精确闹钟权限</string>
+    <string name="reminder_time_passed">提醒时间已过</string>
+    <string name="reminder_scheduled">提醒已设置</string>
+    <string name="reminder_schedule_failed">提醒设置失败</string>
+    <string name="reminder_cancel_failed">取消提醒失败</string>
+    <string name="reminder_channel_name">学习任务重要提醒</string>
+    <string name="reminder_channel_description">任务开始、临期和截止提醒</string>
+    <string name="reminder_title_default">⏰ 学习任务提醒</string>
+    <string name="reminder_title_tomorrow">📅 明天截止提醒</string>
+    <string name="reminder_title_due_soon">🚨 即将截止提醒</string>
+    <string name="reminder_title_urgent">🚨 紧急截止提醒</string>
+    <string name="reminder_title_plan_start">⏰ 计划开始提醒</string>
+    <string name="reminder_content_default">「%1$s」需要开始准备了</string>
+    <string name="reminder_content_tomorrow">「%1$s」明天截止，请尽早完成</string>
+    <string name="reminder_content_two_hours">「%1$s」还有2小时截止！</string>
+    <string name="reminder_content_thirty_minutes">「%1$s」还有30分钟截止！</string>
+    <string name="reminder_content_plan_start">「%1$s」已到计划开始时间</string>
     <string name="mine_info_format">项目名称：%1$s
 当前版本：%2$s
 
@@ -225,5 +249,7 @@ Demo说明：本版本用于演示通知输入、后端任务识别、确认保�
 通知权限：%3$s
 精确闹钟权限：%4$s
 
-当前能力：后端任务识别 / Mock OCR / Mock ASR，远程小V问答，真实 AlarmManager 提醒调度。</string>
+当前能力：后端任务识别 / vivo OCR / vivo 短语音 ASR，远程小V问答，真实 AlarmManager 提醒调度。
+
+真机提示：请允许小V通知、精确闹钟、自启动和后台运行；手动“强行停止”应用后，Android 会阻止提醒，需重新打开应用。</string>
 </resources>

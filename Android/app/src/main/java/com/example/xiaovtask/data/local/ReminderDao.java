@@ -4,6 +4,7 @@ import android.content.ContentValues;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 
+import com.example.xiaovtask.constant.ReminderStatus;
 import com.example.xiaovtask.model.Reminder;
 
 import java.util.ArrayList;
@@ -44,6 +45,35 @@ public class ReminderDao {
             }
             return null;
         }
+    }
+
+    public List<Reminder> getPendingReminders(SQLiteDatabase db) {
+        List<Reminder> reminders = new ArrayList<>();
+        try (Cursor cursor = db.query(
+                DBHelper.TABLE_REMINDER,
+                null,
+                "status=?",
+                new String[]{ReminderStatus.PENDING},
+                null,
+                null,
+                "remind_time ASC"
+        )) {
+            while (cursor.moveToNext()) {
+                reminders.add(readReminder(cursor));
+            }
+        }
+        return reminders;
+    }
+
+    public int markReminderFired(SQLiteDatabase db, long reminderId) {
+        ContentValues values = new ContentValues();
+        values.put("status", ReminderStatus.FIRED);
+        return db.update(
+                DBHelper.TABLE_REMINDER,
+                values,
+                "id=? AND status=?",
+                new String[]{String.valueOf(reminderId), ReminderStatus.PENDING}
+        );
     }
 
     public List<Reminder> getRemindersByCardId(SQLiteDatabase db, long cardId) {

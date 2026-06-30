@@ -45,7 +45,7 @@ public class MineViewModel {
     }
 
     public void loadInfo() {
-        String notificationStatus = PermissionUtil.hasPostNotificationPermission(appContext)
+        String notificationStatus = PermissionUtil.canShowNotifications(appContext)
                 ? appContext.getString(R.string.permission_granted)
                 : appContext.getString(R.string.permission_denied);
         String exactAlarmStatus = PermissionUtil.canScheduleExactAlarms(appContext)

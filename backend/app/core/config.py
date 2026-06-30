@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     vivo_app_key: str = ""
     vivo_ai_timeout_seconds: float = 60.0
     vivo_ocr_timeout_seconds: float = 10.0
+    vivo_asr_ws_url: str = "wss://api-ai.vivo.com.cn/asr/v2"
+    vivo_asr_engine_id: str = "shortasrinput"
+    vivo_asr_timeout_seconds: float = 75.0
+    vivo_asr_end_vad_time_ms: int = 2_000
     auth_database_path: Path = Path("data/auth.db")
     jwt_secret: str = ""
     jwt_issuer: str = "xiaov-task-backend"
@@ -45,3 +49,23 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+def validate_production_settings(config: Settings) -> None:
+    """Fail startup before serving traffic when production secrets are incomplete."""
+    if config.app_env.strip().lower() != "production":
+        return
+    missing_or_invalid: list[str] = []
+    if len(config.jwt_secret.strip()) < 32:
+        missing_or_invalid.append("JWT_SECRET(至少32字符)")
+    if not config.registration_invite_code.strip():
+        missing_or_invalid.append("REGISTRATION_INVITE_CODE")
+    if not config.vivo_app_id.strip():
+        missing_or_invalid.append("VIVO_APP_ID")
+    if not config.vivo_app_key.strip():
+        missing_or_invalid.append("VIVO_APP_KEY")
+    if not config.vivo_asr_ws_url.startswith("wss://"):
+        missing_or_invalid.append("VIVO_ASR_WS_URL(wss://)")
+    if missing_or_invalid:
+        fields = "、".join(missing_or_invalid)
+        raise RuntimeError(f"生产环境配置不完整：{fields}")

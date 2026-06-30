@@ -3,94 +3,121 @@ package com.example.xiaovtask.util;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Context;
+import android.content.Intent;
 import android.os.Build;
+import android.util.Log;
 
 import com.example.xiaovtask.R;
+import com.example.xiaovtask.constant.AppConstants;
+import com.example.xiaovtask.ui.auth.AuthActivity;
 
 @SuppressWarnings("deprecation")
 public final class NotificationUtil {
-    private static final String CHANNEL_ID = "xiaov_task_reminder";
-    private static final String CHANNEL_NAME = "学习任务提醒";
-    private static final int BASE_NOTIFICATION_ID = 1000;
+    private static final String CHANNEL_ID = "xiaov_task_reminder_v2";
 
     private NotificationUtil() {
     }
 
     /**
-     * 显示任务提醒通知。
-     *
-     * @param context    上下文
-     * @param reminderId 提醒ID，用于生成唯一通知ID
-     * @param title      任务标题
-     * @param remindType 提醒类型，如 BEFORE_1440_MINUTES / BEFORE_120_MINUTES 等
+     * 显示高优先级任务提醒；返回 false 表示权限、系统服务或通知调用不可用。
      */
-    public static void showTaskReminder(Context context, long reminderId, String title, String remindType) {
-        if (!PermissionUtil.hasPostNotificationPermission(context)) {
-            return;
+    public static boolean showTaskReminder(
+            Context context,
+            long reminderId,
+            String title,
+            String remindType
+    ) {
+        Context appContext = context.getApplicationContext();
+        if (!PermissionUtil.canShowNotifications(appContext)) {
+            return false;
         }
-        NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        NotificationManager manager = (NotificationManager) appContext.getSystemService(
+                Context.NOTIFICATION_SERVICE
+        );
         if (manager == null) {
+            return false;
+        }
+        try {
+            ensureReminderChannel(appContext, manager);
+            int notificationId = (int) (reminderId ^ (reminderId >>> 32));
+            Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? new Notification.Builder(appContext, CHANNEL_ID)
+                    : new Notification.Builder(appContext);
+            builder.setSmallIcon(R.drawable.ic_notification)
+                    .setContentTitle(buildNotificationTitle(appContext, remindType))
+                    .setContentText(buildNotificationContent(appContext, title, remindType))
+                    .setContentIntent(createContentIntent(appContext, reminderId))
+                    .setCategory(Notification.CATEGORY_REMINDER)
+                    .setPriority(Notification.PRIORITY_HIGH)
+                    .setVisibility(Notification.VISIBILITY_PRIVATE)
+                    .setAutoCancel(true);
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                builder.setDefaults(Notification.DEFAULT_ALL);
+            }
+            manager.notify(notificationId, builder.build());
+            return true;
+        } catch (Exception exception) {
+            Log.e(AppConstants.TAG, "显示提醒通知失败: " + reminderId, exception);
+            return false;
+        }
+    }
+
+    public static boolean showTaskReminder(Context context, String title, String content) {
+        return showTaskReminder(context, System.currentTimeMillis(), title, "BEFORE_60_MINUTES");
+    }
+
+    private static void ensureReminderChannel(Context context, NotificationManager manager) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             return;
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID,
-                    CHANNEL_NAME,
-                    NotificationManager.IMPORTANCE_DEFAULT
-            );
-            manager.createNotificationChannel(channel);
-        }
-        String notificationTitle = buildNotificationTitle(title, remindType);
-        String notificationContent = buildNotificationContent(title, remindType);
-        int notificationId = BASE_NOTIFICATION_ID + (int) (reminderId % 10000);
-
-        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                ? new Notification.Builder(context, CHANNEL_ID)
-                : new Notification.Builder(context);
-        builder.setSmallIcon(R.drawable.ic_launcher)
-                .setContentTitle(notificationTitle)
-                .setContentText(notificationContent)
-                .setAutoCancel(true);
-        manager.notify(notificationId, builder.build());
+        NotificationChannel channel = new NotificationChannel(
+                CHANNEL_ID,
+                context.getString(R.string.reminder_channel_name),
+                NotificationManager.IMPORTANCE_HIGH
+        );
+        channel.setDescription(context.getString(R.string.reminder_channel_description));
+        channel.enableVibration(true);
+        manager.createNotificationChannel(channel);
     }
 
-    /**
-     * 兼容旧调用方式。
-     */
-    public static void showTaskReminder(Context context, String title, String content) {
-        showTaskReminder(context, System.currentTimeMillis(), title, "BEFORE_60_MINUTES");
+    private static PendingIntent createContentIntent(Context context, long reminderId) {
+        Intent intent = new Intent(context, AuthActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        return PendingIntent.getActivity(context, (int) reminderId, intent, flags);
     }
 
-    private static String buildNotificationTitle(String title, String remindType) {
-        if (remindType == null) {
-            return "⏰ 学习任务提醒";
+    private static String buildNotificationTitle(Context context, String remindType) {
+        if ("BEFORE_1440_MINUTES".equals(remindType)) {
+            return context.getString(R.string.reminder_title_tomorrow);
         }
-        switch (remindType) {
-            case "BEFORE_1440_MINUTES":
-                return "📅 明天截止提醒";
-            case "BEFORE_120_MINUTES":
-                return "🚨 即将截止提醒";
-            case "BEFORE_30_MINUTES":
-                return "🚨 紧急截止提醒";
-            default:
-                return "⏰ 学习任务提醒";
+        if ("BEFORE_120_MINUTES".equals(remindType)) {
+            return context.getString(R.string.reminder_title_due_soon);
         }
+        if ("BEFORE_30_MINUTES".equals(remindType)) {
+            return context.getString(R.string.reminder_title_urgent);
+        }
+        if ("PLAN_START".equals(remindType)) {
+            return context.getString(R.string.reminder_title_plan_start);
+        }
+        return context.getString(R.string.reminder_title_default);
     }
 
-    private static String buildNotificationContent(String title, String remindType) {
-        if (remindType == null) {
-            return "「" + title + "」需要关注";
+    private static String buildNotificationContent(Context context, String title, String remindType) {
+        if ("BEFORE_1440_MINUTES".equals(remindType)) {
+            return context.getString(R.string.reminder_content_tomorrow, title);
         }
-        switch (remindType) {
-            case "BEFORE_1440_MINUTES":
-                return "「" + title + "」明天截止，请尽早完成";
-            case "BEFORE_120_MINUTES":
-                return "「" + title + "」还有2小时截止！";
-            case "BEFORE_30_MINUTES":
-                return "「" + title + "」还有30分钟截止！！";
-            default:
-                return "「" + title + "」需要开始准备了";
+        if ("BEFORE_120_MINUTES".equals(remindType)) {
+            return context.getString(R.string.reminder_content_two_hours, title);
         }
+        if ("BEFORE_30_MINUTES".equals(remindType)) {
+            return context.getString(R.string.reminder_content_thirty_minutes, title);
+        }
+        if ("PLAN_START".equals(remindType)) {
+            return context.getString(R.string.reminder_content_plan_start, title);
+        }
+        return context.getString(R.string.reminder_content_default, title);
     }
 }

@@ -3,6 +3,11 @@ package com.example.xiaovtask.constant;
 public final class AppConstants {
     public static final String TAG = "XiaoVTask";
     public static final String EXTRA_REMINDER_ID = "extra_reminder_id";
+    public static final String ACTION_REMINDER_ALARM = "com.example.xiaovtask.ACTION_REMINDER_ALARM";
+    public static final String ACTION_APP_NOTIFICATION_SETTINGS = "android.settings.APP_NOTIFICATION_SETTINGS";
+    public static final String EXTRA_APP_PACKAGE = "android.provider.extra.APP_PACKAGE";
+    public static final String ACTION_EXACT_ALARM_PERMISSION_CHANGED =
+            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED";
     public static final String API_PREFIX = "/api/v1";
     public static final String ASK_V_CHAT_PATH = "/ai/chat";
     public static final String ASK_V_CHAT_STREAM_PATH = "/ai/chat/stream";

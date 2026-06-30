@@ -343,3 +343,145 @@
 - `time.time()` 与 `time.monotonic()` 的用途不同。
 - 任何 acquire 都必须与 finally release 配对，避免异常后永久占用名额。
 - 进程内锁只能协调同一个进程，不能协调多 worker 或多服务器。
+
+# vivo 实时短语音 ASR 接入
+
+## 这个功能我做了什么
+
+我把原来错误的 HTTP+Base64 ASR 占位实现替换成 vivo `/asr/v2` 实时 WebSocket 协议。Android 选择合规 PCM/WAV 后上传到自己的后端，后端校验音频、提取 PCM、用 WSS 按 40ms 分帧发送，并把最终转写继续交给任务字段抽取。AppKey 始终留在服务端，真实官方音频已经完成端到端验收。
+
+## 核心技术点
+
+- 16kHz × 16bit × 单声道 × 40ms = 1280 字节，所以每个二进制帧固定 1280 字节。
+- WAV 是带 RIFF 容器头的 PCM；上游要求发送裸 PCM，不能把整个 WAV 文件原样当 PCM 发送。
+- WebSocket 全双工：发送音频的同时必须接收 started、中间结果、最终结果和错误，避免接收队列积压。
+- `reformation=0` 表示追加，`reformation=1` 表示修正；`is_last=true` 表示当前短语音最终结果。
+- Android→后端使用 HTTPS，后端→vivo 使用 WSS；JWT 和 AppKey 都不能替代 TLS。
+- 请求体流式累计并在 2MB 前停止，协议层再限制 PCM 最长 60 秒，形成体积和业务时长两层防护。
+- vivo `user_id` 由本地账号标识哈希生成，稳定但不直接暴露数据库主键。
+
+## 面试官可能问什么
+
+1. 为什么不让 Android 直接连接 vivo WebSocket？
+2. 为什么一个 40ms PCM 帧是 1280 字节？
+3. WAV 文件为什么要去掉文件头？
+4. 为什么发送和接收要并发？
+5. WSS 与 HTTPS 有什么关系，为什么两段都要加密？
+6. 当前实现算真正的手机实时语音输入吗？
+7. 20 个用户同时发 60 秒语音会怎样？
+
+## 参考回答
+
+1. 直接连接会把 AppKey 放进 APK，密钥可以被反编译；放后端还能统一鉴权、限流、错误映射和供应商切换。
+2. 每秒 16000 个采样，每个采样 16bit 即 2 字节，单声道 40ms 是 `16000×2×1×0.04=1280` 字节。
+3. WAV 前面有 RIFF、采样率、声道等元数据，上游 binary payload 要的是连续采样值。把头部当声音会产生噪声或参数错误。
+4. vivo 会在音频发送期间返回中间结果和错误。如果只发送完再读取，响应可能堆满客户端队列并产生背压，严重时双方互相等待。
+5. HTTPS 是 HTTP over TLS，WSS 是 WebSocket over TLS。Android 到自有后端和自有后端到 vivo 是两条独立连接，任何一段明文都会暴露对应链路的数据。
+6. 还不算。当前 UI 是选文件，后端再按实时速率发送给 vivo；真正实时还需要手机 AudioRecord 边采集边上传，并处理权限、断线和中间字幕。
+7. 单进程全局 AI 并发上限是 8，因此最多 8 条同时占用上游连接，其余快速返回 429。长音频会占用租约更久，压测后可增加 ASR 独立并发上限或有界队列，但比赛阶段不应无界排队。
+
+## 我必须理解的知识点
+
+- PCM 的采样率、位深、声道数和字节率换算。
+- WAV 容器与裸 PCM 的区别。
+- WebSocket 握手、文本帧、二进制帧和全双工通信。
+- asyncio Task 的取消、异常传播和 finally 清理。
+- HTTP 413、415、422、502、503 的不同语义。
+- WSS/HTTPS、Bearer Token 和密钥托管分别解决什么安全问题。
+- 文件上传后实时回放与麦克风端到端实时流的产品体验差异。
+
+# Android 真机提醒可靠性修复
+
+## 这个功能我做了什么
+
+我修复了 AlarmManager 提醒在真机后台可能不弹、重启后丢失、权限缺失只提示不引导的问题。提醒触发广播现在用 goAsync 等待异步数据库流程，Alarm 被消费后记录 fired；SQLite 中未来 pending 提醒会在开机、APK 更新、精确闹钟权限恢复和应用启动时重新注册。通知改用高优先级新渠道，并补齐通知权限和精确闹钟设置跳转。
+
+## 核心技术点
+
+- AlarmManager 是易失的系统调度状态，SQLite 才是可恢复的提醒事实源。
+- `setExactAndAllowWhileIdle` 允许在 Doze 中执行精确 RTC_WAKEUP 提醒，但 Android 12+ 需要 exact alarm 特殊权限。
+- BroadcastReceiver.onReceive 默认运行在主线程且生命周期很短；异步工作必须 `goAsync()`，完成后必须 `PendingResult.finish()`。
+- Android 13+ POST_NOTIFICATIONS 是危险权限，只能由 UI 通过 ActivityResultLauncher 请求。
+- PendingIntent 的身份主要由组件、action、data、类别和 requestCode 决定，extras 不参与身份比较；本项目用 Reminder.id 派生 requestCode。
+- 通知渠道创建后 importance 由用户控制，应用不能强制升级旧渠道，因此可靠提醒使用新的高优先级渠道 ID。
+- 恢复操作必须幂等：同一个 PendingIntent 再次 setExact 是更新，不应产生多条相同 Alarm。
+
+## 面试官可能问什么
+
+1. 为什么设备重启后需要重新设置 AlarmManager？
+2. ReminderReceiver 为什么不能直接异步查询后什么都不管？
+3. 为什么不用主线程同步查 SQLite，代码会更简单？
+4. 为什么恢复时只处理未来 pending 提醒？
+5. 为什么新建通知渠道而不是提高旧渠道的重要级别？
+6. `setExactAndAllowWhileIdle` 是否能保证所有 vivo/小米设备百分之百准时？
+7. 用户强行停止应用后为什么提醒不会触发？
+
+## 参考回答
+
+1. 系统重启会清除 AlarmManager 中尚未触发的注册，但应用 SQLite 仍存在，所以监听 BOOT_COMPLETED 后从持久化数据重建。
+2. onReceive 返回后系统认为广播处理结束，后台进程优先级会下降，异步回调可能来不及执行。goAsync 返回 PendingResult，让系统知道处理尚未结束，最终必须 finish。
+3. BroadcastReceiver 默认在主线程，SQLite 读写可能阻塞界面或触发 ANR，也违反项目统一线程模型。正确方式是异步 Repository 配合 goAsync。
+4. fired/canceled 已经完成或撤销，过去时间重新注册可能立即触发陈旧通知。只恢复未来 pending 才符合当前业务事实。
+5. Android 通知渠道首次创建后，应用不能覆盖用户选择或提高 importance。更换渠道 ID 才能为新提醒建立默认 HIGH 级别，但用户仍有最终控制权。
+6. 不能承诺百分之百。标准 Android 层已处理 Doze、精确权限和开机恢复，但部分厂商还有自启动、电池优化策略，需要真机授权和验收，应用不能绕过用户或系统限制。
+7. 强行停止会把应用置于 stopped 状态，系统有意阻止其接收大多数广播和 Alarm。用户重新打开应用后 stopped 状态解除，本实现会从 SQLite 恢复仍在未来的提醒。
+
+## 我必须理解的知识点
+
+- AlarmManager、Doze、RTC_WAKEUP 和 exact alarm 权限。
+- BroadcastReceiver 的主线程模型、goAsync 和十秒级处理窗口。
+- PendingIntent 身份匹配与幂等更新。
+- Android 13 通知运行时权限和 Android 8 通知渠道。
+- BOOT_COMPLETED、MY_PACKAGE_REPLACED、精确闹钟权限变化广播。
+- 系统标准后台限制与厂商自启动/省电策略的边界。
+- 主数据库状态与可重建系统副作用之间的一致性设计。
+
+# 后端 Docker 生产部署配置
+
+## 这个功能我做了什么
+
+我把 FastAPI 后端改造成可发布的 linux/amd64 非 root 镜像，并准备了腾讯云生产 Compose。Android 只访问 Nginx 443，FastAPI 8000 只在 Docker 网络中可见；账号 SQLite 使用命名卷持久化。因为没有域名，我按 Let’s Encrypt shortlived IP 证书设计了 HTTP Challenge、HTTPS 切换和自动续期流程，同时让生产环境缺少 JWT、邀请码或 vivo 凭据时直接拒绝启动。
+
+## 核心技术点
+
+- Buildx 跨架构构建：ARM64 Mac 构建 linux/amd64 镜像，服务器只 pull，不承担构建峰值内存。
+- 构建上下文允许列表：只把 app 和生产 requirements 发送给 BuildKit，防止 `.env`、数据库和证书误入镜像层。
+- 最小权限容器：非 root UID、只读根文件系统、drop capabilities、no-new-privileges、PID/内存上限。
+- 单 worker：SQLite 写入和内存限流只在一个进程内保持一致，不能为了“并发”盲目增加 worker。
+- 数据卷：容器是可替换计算单元，auth.db 必须存在独立命名卷；删除容器不等于删除数据，删除 volume 才会丢数据。
+- 反向代理：Nginx 终止 TLS、限制上传大小、关闭 SSE 缓冲并设置长请求超时，再代理到内部 backend:8000。
+- 两阶段 TLS：证书不存在时使用 Bootstrap Nginx 服务 ACME Challenge；证书签发后再启动引用证书路径的正式 Nginx。
+- IP 证书有效期短，续期任务必须高频、自动执行，并在成功后 reload Web 服务器。
+- 生产配置 fail-fast：容器启动阶段验证密钥，不让健康接口掩盖配置缺失。
+
+## 面试官可能问什么
+
+1. 为什么不直接在腾讯云 2GB 服务器上 docker build？
+2. ARM64 Mac 如何构建 x86_64 服务器镜像？
+3. 为什么 FastAPI 8000 不映射到宿主机？
+4. 为什么当前只能运行一个 Uvicorn worker？
+5. 为什么 SQLite 要挂载 volume？
+6. 为什么申请证书要先启动一个 HTTP-only Nginx？
+7. Docker 镜像构建成功是否代表生产部署成功？
+8. 如何证明 AppKey 和 JWT_SECRET 没有进入镜像？
+
+## 参考回答
+
+1. 服务器无 Swap 且内存有限，pip 安装和跨层压缩会制造构建峰值。本地构建后推仓库能让服务器只负责下载和运行，也让版本发布更可重复。
+2. 使用 Buildx 和 `--platform linux/amd64`。BuildKit 通过跨架构构建能力生成目标清单，不能把 Mac 默认构建出的 arm64 镜像直接交给 amd64 服务器。
+3. 8000 是明文应用端口，公开后可以绕过 Nginx 的 TLS、上传限制和统一入口。Compose 只 expose 给内部网络，公网安全组也不开放 8000。
+4. 当前限流计数保存在进程内，SQLite 写入也按单实例设计。多个 worker 会各有一份限流状态并放大上限；需要多 worker 前应把限流迁移 Redis、账号库迁移到服务型数据库。
+5. 镜像层和容器可写层都不适合持久数据。升级时容器会被替换，命名卷独立于容器生命周期，才能保留账号数据库。
+6. 正式 Nginx 配置引用尚未签发的证书文件，直接启动会失败。Bootstrap 只在 80 提供 Challenge 文件，签发后再切换 443。
+7. 不代表。还要验证运行时环境变量、健康检查、卷权限、HTTPS 链、Android 信任、续期、日志和回滚。本轮已完成 AMD64 实际构建、非 root 运行、生产 fail-fast 与健康接口验证，服务器上仍要继续验收持久卷和完整 TLS 链。
+8. Docker 构建上下文由 `.dockerignore` 允许列表限制，Dockerfile 不 COPY `.env`，生产密钥通过服务器 `backend.env` 运行时注入。还可在发布前检查 history、导出文件系统和使用 secret scanner。
+
+## 我必须理解的知识点
+
+- 镜像、容器、仓库、Compose 和 volume 的生命周期差异。
+- OCI 平台标识 linux/arm64 与 linux/amd64。
+- Docker layer 缓存以及删除文件不等于从历史层删除秘密。
+- 容器网络中的 expose 与宿主机 ports 映射。
+- TLS 终止、ACME HTTP-01/Webroot 和证书自动续期。
+- Uvicorn worker、SQLite、进程内限流之间的关系。
+- build-time 配置与 runtime secret 注入的安全边界。

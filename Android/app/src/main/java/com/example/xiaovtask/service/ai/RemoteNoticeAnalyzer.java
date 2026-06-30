@@ -36,6 +36,7 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
     private static final String TAG = "RemoteNoticeAnalyzer";
     private static final int CONNECT_TIMEOUT_MS = 15_000;
     private static final int READ_TIMEOUT_MS = 30_000;
+    private static final int ASR_READ_TIMEOUT_MS = 150_000;
 
     private final AppExecutors appExecutors;
     private final Context appContext;
@@ -200,7 +201,7 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
             connection.setRequestProperty("Accept", "application/json");
             authHeaderProvider.applyTo(connection);
 
-            writeImageBody(connection, imageUri);
+            writeBinaryBody(connection, imageUri);
             int responseCode = connection.getResponseCode();
             authHeaderProvider.handleResponseCode(responseCode);
             String responseBody = readBody(responseCode >= 200 && responseCode < 300
@@ -232,14 +233,14 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
             connection = (HttpURLConnection) url.openConnection();
             connection.setRequestMethod("POST");
             connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            connection.setReadTimeout(60_000); // ASR may take longer
+            connection.setReadTimeout(ASR_READ_TIMEOUT_MS);
             connection.setDoOutput(true);
             connection.setChunkedStreamingMode(0);
             connection.setRequestProperty("Content-Type", resolveAudioContentType(audioUri));
             connection.setRequestProperty("Accept", "application/json");
             authHeaderProvider.applyTo(connection);
 
-            writeImageBody(connection, audioUri); // reuse same body writing logic
+            writeBinaryBody(connection, audioUri);
             int responseCode = connection.getResponseCode();
             authHeaderProvider.handleResponseCode(responseCode);
             String responseBody = readBody(responseCode >= 200 && responseCode < 300
@@ -407,13 +408,13 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
         }
     }
 
-    private void writeImageBody(HttpURLConnection connection, Uri imageUri) throws Exception {
+    private void writeBinaryBody(HttpURLConnection connection, Uri contentUri) throws Exception {
         try (
-                InputStream inputStream = appContext.getContentResolver().openInputStream(imageUri);
+                InputStream inputStream = appContext.getContentResolver().openInputStream(contentUri);
                 OutputStream outputStream = connection.getOutputStream()
         ) {
             if (inputStream == null) {
-                throw new IOException("无法读取选择的图片");
+                throw new IOException("无法读取选择的文件");
             }
             byte[] buffer = new byte[8192];
             int bytesRead;

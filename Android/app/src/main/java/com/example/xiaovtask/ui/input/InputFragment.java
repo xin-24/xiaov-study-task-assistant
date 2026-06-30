@@ -104,8 +104,14 @@ public class InputFragment extends Fragment {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("audio/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "audio/wav", "audio/x-wav", "audio/pcm", "audio/x-pcm", "audio/L16"
+        });
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        startActivityForResult(Intent.createChooser(intent, "选择语音文件"), REQUEST_PICK_AUDIO);
+        startActivityForResult(
+                Intent.createChooser(intent, getString(R.string.select_asr_audio)),
+                REQUEST_PICK_AUDIO
+        );
     }
 
     private void persistImageReadPermission(Intent data, Uri imageUri) {

@@ -10,7 +10,7 @@ from app.api.chat import router as chat_router
 from app.api.health import router as health_router
 from app.api.notice import router as notice_router
 from app.api.task_action import router as task_action_router
-from app.core.config import settings
+from app.core.config import settings, validate_production_settings
 from app.data.auth_database import provide_auth_database
 from app.services.ai_request_limiter import provide_ai_request_limiter
 from app.services.vivo_llm import close_shared_http_client
@@ -19,6 +19,7 @@ from app.services.vivo_llm import close_shared_http_client
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """Initialize lightweight persistence and close shared clients on shutdown."""
+    validate_production_settings(settings)
     await asyncio.to_thread(provide_auth_database().initialize)
     provide_ai_request_limiter()
     yield

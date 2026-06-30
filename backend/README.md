@@ -24,7 +24,7 @@ backend/
 ```bash
 cd backend
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
@@ -83,35 +83,28 @@ Authorization: Bearer <access_token>
 
 ## 仅使用服务器 IP 的 HTTPS
 
-Android 已按构建类型隔离网络策略：Debug 允许本机、模拟器和局域网 HTTP；Release 仅接受 HTTPS，且不再尝试任何开发地址。服务器 IP 确定后，用 Gradle 参数生成正式包：
+Android 已按构建类型隔离网络策略：Debug 允许本机、模拟器和局域网 HTTP；Release 仅接受 HTTPS，且不再尝试任何开发地址。当前生产地址已配置为腾讯云标准 443 端口：
 
 ```bash
 cd Android
-./gradlew assembleRelease -PXIAOV_BACKEND_URL=https://203.0.113.10:8443
+./gradlew assembleRelease
 ```
 
-请把示例 IP 换成真实服务器 IP。未传参数时会使用不可路由的 `https://192.0.2.1:8443`，用于让误构建的 Release 包安全失败，不能作为真实地址。
+生成的 Release 使用 `https://124.220.76.94`。如需临时覆盖，仍可传入
+`-PXIAOV_BACKEND_URL=https://其他地址`，非 HTTPS 地址会在 Gradle 配置阶段被拒绝。
 
 服务器证书必须满足以下条件：
 
-1. 证书 `subjectAltName` 中包含真实服务器 IP，例如 `IP:203.0.113.10`；只填写 Common Name 不够。
+1. 证书 `subjectAltName` 中包含 `IP:124.220.76.94`；只填写 Common Name 不够。
 2. 证书链被 Android 系统信任。当前 Release Network Security Config 只信任系统 CA。
 3. 私钥只放服务器，禁止提交 Git、复制进 APK 或写入 Docker 镜像。
 
-直接由 Uvicorn 提供 TLS 时可使用：
+生产环境由 Nginx 在 443 终止 TLS，再通过 Docker 内部网络代理到单 worker Uvicorn 8000；
+8000 不映射到宿主机。完整镜像构建、服务器配置、IP 证书申请和续期步骤见
+[`deploy/README.md`](../deploy/README.md)。
 
-```bash
-cd backend
-.venv/bin/uvicorn app.main:app \
-  --host 0.0.0.0 \
-  --port 8443 \
-  --ssl-certfile /secure/xiaov-server-fullchain.pem \
-  --ssl-keyfile /secure/xiaov-server-key.pem
-```
-
-后续使用 Nginx、Caddy 或云负载均衡终止 TLS 时，Android 配置不需要改变，只要外部地址仍是相同的 `https://IP:端口`。
-
-如果最终只能使用私有 CA 或自签名证书，需要先取得 CA 公钥证书，再把它作为 Release 专用 trust anchor 加入 APK 后重新构建；不要通过关闭证书校验或信任所有证书来绕过。项目当前没有服务器 IP 和证书，因此没有伪造或内置临时生产证书。
+项目使用公网可信 IP 证书，不把自签名证书、CA 或私钥内置到 APK。不得通过关闭证书校验或
+信任所有证书来绕过 TLS 错误。
 
 ## vivo 大模型配置
 
@@ -199,8 +192,55 @@ curl -N http://127.0.0.1:8000/api/v1/ai/chat/stream \
   }'
 ```
 
-## 下一步建议
+## vivo 实时短语音 ASR
 
-1. 定义 Android 端需要的 API 契约：通知识别、保存行动卡、小V问答。
-2. 增加统一响应结构，保持与 Android `AppResult` 类似的成功/失败/空结果语义。
-3. 接入数据库层，优先使用 SQLite 或 PostgreSQL，按 Demo 成本决定。
+后端已按 vivo `/asr/v2` WebSocket 协议接入短语音识别。Android 先通过
+HTTPS 把音频文件上传到本项目后端，后端去掉 WAV 容器头，再通过
+`wss://api-ai.vivo.com.cn/asr/v2` 加密连接发送 started 报文和 PCM 数据。
+每帧为 1280 字节（40ms），最后依次发送 `--end--` 和 `--close--`。
+
+在 `backend/.env` 中保留以下配置：
+
+```text
+VIVO_APP_KEY=你的AppKey
+VIVO_ASR_WS_URL=wss://api-ai.vivo.com.cn/asr/v2
+VIVO_ASR_ENGINE_ID=shortasrinput
+VIVO_ASR_TIMEOUT_SECONDS=75
+VIVO_ASR_END_VAD_TIME_MS=2000
+```
+
+ASR 按当前登录账号生成稳定、不可逆的 32 位 `user_id`，AppKey 只保存在后端，
+不会进入 APK。服务器或 Docker 容器必须允许出站访问
+`api-ai.vivo.com.cn:443`。
+
+上传接口是：
+
+```text
+POST /api/v1/ai/notice/recognize-audio
+Authorization: Bearer <access_token>
+Content-Type: audio/wav（也支持 audio/pcm）
+```
+
+音频必须是 16kHz、16bit、单声道、未压缩 PCM，单次最长 60 秒，上传体积上限
+2MB。MP3、M4A、AAC、Opus 等压缩格式会返回 415，不会伪装成 WAV 发送给上游。
+如需转换已有文件，可使用：
+
+```bash
+ffmpeg -i input.m4a -ac 1 -ar 16000 -sample_fmt s16 output.wav
+```
+
+当前 Android 交互是“选择 PCM/WAV 文件后识别”，并非边录音边显示中间结果。
+后端会按实时速率把已上传音频分帧发送给 vivo，然后把最终转写继续交给任务字段抽取。
+如果后续需要真正的麦克风实时字幕，还要单独增加 `RECORD_AUDIO` 运行时权限、
+`AudioRecord` 采集和客户端中间结果状态管理。
+
+## Docker 生产部署
+
+- 后端镜像使用 Python 3.12 slim、非 root UID 10001，并固定一个 Uvicorn worker。
+- `deploy/compose.prod.yml` 不发布后端 8000，只发布 Nginx 80/443。
+- `auth.db` 保存在 Docker 命名卷中，容器更新不会删除账号。
+- `.env`、`backend.env`、数据库和证书私钥都被排除在 Git 与镜像之外。
+- `APP_ENV=production` 时缺少 JWT、邀请码或 vivo 凭据会直接拒绝启动。
+- 本地 ARM64 Mac 通过 Buildx 构建 `linux/amd64` 镜像，再推送到镜像仓库供服务器下载。
+
+完整命令见 [`deploy/README.md`](../deploy/README.md)。

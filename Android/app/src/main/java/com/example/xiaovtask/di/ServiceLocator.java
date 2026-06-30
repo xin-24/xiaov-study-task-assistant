@@ -42,6 +42,8 @@ import com.example.xiaovtask.service.planning.LocalPlanManager;
 import com.example.xiaovtask.service.planning.PlanManager;
 import com.example.xiaovtask.service.planning.RuleBasedPlanningAdvisor;
 import com.example.xiaovtask.service.reminder.AlarmReminderScheduler;
+import com.example.xiaovtask.service.reminder.ReminderRestoreCoordinator;
+import com.example.xiaovtask.service.reminder.ReminderRestorePolicy;
 import com.example.xiaovtask.service.reminder.ReminderScheduler;
 import com.example.xiaovtask.util.AppExecutors;
 import com.example.xiaovtask.util.BackendUrlProvider;
@@ -71,6 +73,7 @@ public final class ServiceLocator {
     private static NoticeAnalyzer noticeAnalyzer;
     private static NoticeRepository noticeRepository;
     private static ReminderScheduler reminderScheduler;
+    private static ReminderRestoreCoordinator reminderRestoreCoordinator;
     private static AskVService askVService;
     private static AuthService authService;
     private static AuthSessionStore authSessionStore;
@@ -200,6 +203,19 @@ public final class ServiceLocator {
             );
         }
         return reminderRepository;
+    }
+
+    public static synchronized ReminderRestoreCoordinator provideReminderRestoreCoordinator() {
+        ensureInitialized();
+        if (reminderRestoreCoordinator == null) {
+            reminderRestoreCoordinator = new ReminderRestoreCoordinator(
+                    provideReminderRepository(),
+                    provideReminderScheduler(),
+                    provideAppExecutors(),
+                    new ReminderRestorePolicy()
+            );
+        }
+        return reminderRestoreCoordinator;
     }
 
     public static synchronized AskVService provideAskVService() {

@@ -397,3 +397,142 @@ Kotlin 1.8 已把原 `jdk7/jdk8` 包的实现合并进 `kotlin-stdlib`。新版 
 - 增加 429 次数、当前活跃数、等待时间和上游 429 的监控指标。
 - 多 worker 或多容器部署前迁移到 Redis 原子计数或网关限流，不能继续依赖各进程独立内存。
 - 如果需要让 20 人请求都最终执行，可在后续增加有界队列；当前策略是容量满时快速失败。
+
+# vivo 实时短语音 ASR 接入
+
+## 修改了哪些文件
+
+- 后端协议与音频处理：`backend/app/services/vivo_asr.py`、`backend/app/services/audio_pcm.py`
+- 后端接口与配置：`backend/app/api/audio.py`、`backend/app/core/config.py`、`backend/.env.example`、`backend/requirements.txt`
+- 后端测试与说明：`backend/tests/test_vivo_asr.py`、`backend/README.md`
+- Android 上传与界面：`RemoteNoticeAnalyzer.java`、`InputFragment.java`、`fragment_input.xml`、`strings.xml`
+- 项目记录：`docs/dev-log.md`、`docs/interview-notes.md`
+
+## 核心实现流程
+
+1. Android 登录用户选择 16kHz、16bit、单声道 PCM/WAV 文件，通过现有 HTTPS 后端接口上传。
+2. FastAPI 使用流式读取累计音频，超过 2MB 立即返回 413，避免 `request.body()` 无上限聚合；随后验证 WAV 头并提取裸 PCM。
+3. 后端按登录 userId 和 JWT issuer 哈希出稳定的 32 位 vivo `user_id`，避免向上游暴露本地自增账号 ID。
+4. VivoAsrService 通过 WSS 建连，携带 Bearer AppKey 和文档要求的 URL 参数，发送 started JSON。
+5. PCM 按 1280 字节/40ms 分帧，最后一帧不足时补静音，音频结束和连接结束分别发送 `--end--`、`--close--`。
+6. 发送和接收使用两个 asyncio Task 并发执行，持续读取 started、中间结果和错误包，按 reformation 规则聚合文本，收到 is_last 后返回最终结果。
+7. ASR 转写文本继续交给 NoticeRecognitionService 抽取任务字段，Android 进入原有识别确认页。
+
+## 为什么这样设计
+
+vivo 的接口是实时 WebSocket 协议，原实现却调用不存在于本次文档契约中的 HTTP+Base64 地址，无法可靠上线。本次把供应商协议集中在后端，AppKey 不进入 APK，Android 也不用直接维护第三方 WebSocket。上游使用 WSS，配合 Android Release 到后端的 HTTPS，形成两段加密传输。发送和接收并发可避免中间结果堆满 WebSocket 接收队列；2MB 和 60 秒双重限制既符合短语音能力边界，也降低内存滥用风险。
+
+## 如何测试
+
+1. 执行 `backend/.venv/bin/python -m pytest -q`，40 项后端测试通过；ASR 新增 7 项测试覆盖 WAV 规范化、格式拒绝、WSS 参数、started 报文、补帧、结束标记、账号映射和上传上限。
+2. 使用 vivo 官方 demo 自带 `test.wav` 和本地配置的 AppKey 做真实 WSS 验收，成功返回转写“玩游戏呢，明天再说。”。
+3. 执行 Android `./gradlew test lint assembleDebug`，69 个任务成功，单元测试、Debug/Release Java 编译、Lint 和 Debug APK 构建通过。
+4. 执行 `backend/.venv/bin/python -m compileall -q app tests`，Python 语法检查通过。
+
+## 遇到问题如何优化
+
+官方 demo 使用明文 `ws://`，但实际 WSS 端点可用；用无效凭据握手得到 HTTP 401，确认 TLS 链路有效后改为强制 `wss://`。运行环境还设置了 SOCKS 代理，而 websockets 未安装代理插件，因此生产客户端显式使用直连，避免环境代理导致 ImportError。官方 demo 会丢弃不足 1280 字节的尾帧，本实现改为补零，避免丢失最后不足 40ms 的语音。Android 原 60 秒读取超时不足以覆盖 60 秒实时发送和后续任务抽取，因此调整为 150 秒。
+
+## 后续优化点
+
+- 当前是文件上传后由后端实时回放给 vivo；若需要边说边显示，增加 AudioRecord、RECORD_AUDIO 权限和客户端流式状态机。
+- 真实多人测试后记录 ASR 首字、最终结果和整条“ASR+任务抽取”的 P50/P95，按数据调整 75 秒上游超时。
+- Docker 部署时验证容器 DNS、系统 CA 和出站 443；如服务器必须走代理，再显式配置受支持的 HTTPS/SOCKS 代理依赖。
+- 当前 AI 全局并发上限为 8，长音频会较久占用租约；比赛压测后可为 ASR 单独设置更小并发或有界队列。
+- 图片接口仍使用 `request.body()` 和 8MB 后置检查；本次只修复了音频上传的有界读取，图片上传可复用同一限流读取器。
+
+# Android 真机提醒可靠性修复
+
+## 修改了哪些文件
+
+- 提醒持久化与异步仓库：`ReminderDao.java`、`ReminderRepository.java`、`SqliteReminderRepository.java`
+- Alarm 调度与恢复：`AlarmReminderScheduler.java`、`ReminderRestorePolicy.java`、`ReminderRestoreCoordinator.java`
+- 系统广播：`ReminderReceiver.java`、`ReminderRestoreReceiver.java`、`AndroidManifest.xml`
+- 权限与通知展示：`PermissionUtil.java`、`NotificationUtil.java`、`MainActivity.java`、`ConfirmFragment.java`、`MineViewModel.java`
+- 依赖与常量资源：`ServiceLocator.java`、`AppConstants.java`、`strings.xml`、`ic_notification.xml`
+- 测试与记录：`ReminderRestorePolicyTest.java`、`docs/dev-log.md`、`docs/interview-notes.md`
+
+## 核心实现流程
+
+1. 保存任务前后台检查通知权限、应用通知总开关和 Android 12+ 精确闹钟权限；权限不足时任务仍先写入 SQLite，并由 ConfirmFragment 通过 MainActivity 的 ActivityResultLauncher 打开对应系统权限页。
+2. 权限满足后使用 `setExactAndAllowWhileIdle(RTC_WAKEUP)` 注册提醒，PendingIntent 继续以 Reminder.id 生成稳定 requestCode，并增加固定 action 防止身份混淆。
+3. ReminderReceiver 收到 Alarm 广播后调用 `goAsync()`，异步查询提醒；只处理 pending 状态，尝试显示通知后把本次 Alarm 消费记录更新为 fired，最后调用 PendingResult.finish()。
+4. 通知使用新的高优先级渠道、振动、提醒类别、私密锁屏可见性和独立白色小图标；点击通知先进入 AuthActivity，由现有会话检查决定进入主页或登录页。
+5. SQLite 保留所有 pending 提醒。开机完成、APK 覆盖升级、精确闹钟权限重新授予时，ReminderRestoreReceiver 在后台启动恢复协调器。
+6. 恢复策略只选取 `status=pending && remindTime>now` 的记录，再逐个重新注册 Alarm；过期、已触发、已取消提醒不会重复弹出。
+7. MainActivity 启动、通知权限授予或从系统提醒设置返回后也会执行一次幂等恢复，覆盖应用曾被强停后重新打开等情况。
+
+## 为什么这样设计
+
+原 ReminderReceiver 在 `onReceive()` 返回后继续异步查数据库，却没有使用 `goAsync()`，真机进入后台时进程可能在通知发出前被回收。AlarmManager 的注册还会在设备重启后丢失，原项目没有从 SQLite 恢复；精确闹钟权限不足时 UI 也只显示一句 Toast，没有真正跳到设置页。修复后 SQLite 是提醒事实源，AlarmManager 是可重建的系统投影，系统事件或应用启动均可幂等恢复。高优先级新渠道使用新 ID，是因为 Android 已创建渠道的重要级别不能由应用代码强行升级。
+
+## 如何测试
+
+1. 执行 `./gradlew test lint assembleDebug`，69 个 Gradle 任务成功，Debug/Release 单元测试、Java 编译、Lint 和 Debug APK 构建通过。
+2. 新增 3 项恢复策略测试，覆盖只恢复未来 pending、当前时刻视为过期、null 集合安全处理；每个构建变体共 26 项单元测试通过。
+3. 检查合并 Manifest，确认包含 `RECEIVE_BOOT_COMPLETED`、ReminderReceiver 和三类恢复 action。
+4. 真机手工验收：创建 2–3 分钟后触发的提醒，熄屏等待；再分别验证设备重启、撤销后重新授予精确闹钟权限、覆盖安装新 APK 后，未来提醒仍会触发且只触发一次。
+5. Android 13+ 还需分别验证首次通知权限允许和拒绝；拒绝后保存任务应出现权限提示，授予后 pending 提醒应自动恢复。
+
+## 遇到问题如何优化
+
+广播接收器不能直接同步访问数据库，但普通异步回调又可能超过 `onReceive()` 生命周期，因此使用 `goAsync()` 延长广播处理窗口，并用 AtomicBoolean 确保每条路径只调用一次 finish。通知渠道一旦创建后应用不能提高其 importance，所以没有复用旧的默认级别渠道，而是创建 `xiaov_task_reminder_v2`。恢复可能由应用启动和系统广播同时触发，但相同 PendingIntent 的重新注册是覆盖更新，因此保持幂等，不引入重复闹钟。
+
+## 后续优化点
+
+- 当前开发环境没有连接真机，必须按上述清单在目标 vivo/其他 Android 设备上完成实际熄屏、重启和省电模式验收。
+- vivo、小米等厂商可能额外限制自启动或后台活动，应用无法静默绕过；比赛设备应手动允许自启动、后台运行并将电池策略设为“不限制”。
+- Android 的“强行停止”语义会阻止应用接收广播，任何普通应用都不能绕过；用户重新打开应用后，本实现会恢复未来提醒。
+- 可增加“发送一分钟测试提醒”入口和提醒诊断页，展示通知总开关、渠道级别、精确闹钟权限及最近一次调度/触发时间。
+- 如未来提醒处理超过约 10 秒，应把长任务转交 WorkManager；当前数据库查询、通知和状态回写保持在广播允许的短窗口内。
+
+# 后端 Docker 生产部署配置
+
+## 修改了哪些文件
+
+- 后端镜像：`backend/Dockerfile`、`backend/.dockerignore`
+- 后端运行安全：`backend/app/core/config.py`、`backend/app/main.py`、`backend/tests/test_production_config.py`
+- 依赖拆分：`backend/requirements.txt`、`backend/requirements-dev.txt`
+- 生产编排：`deploy/compose.prod.yml`、`deploy/.env.example`、`deploy/backend.env.example`、`deploy/.gitignore`
+- Nginx 与 TLS：`deploy/nginx/http-only.conf`、`deploy/nginx/https.conf`
+- 部署脚本：`build-and-push-backend.sh`、`start-bootstrap.sh`、`request-ip-certificate.sh`、`activate-https.sh`、`renew-ip-certificate.sh`
+- 生产地址与说明：`Android/gradle.properties`、`backend/README.md`、`deploy/README.md`
+- 项目记录：`docs/dev-log.md`、`docs/interview-notes.md`
+
+## 核心实现流程
+
+1. ARM64 Mac 使用 Docker Buildx 固定 `--platform linux/amd64` 构建后端镜像并推送到镜像仓库，适配 x86_64 腾讯云服务器。
+2. Dockerfile 使用 Python 3.12 slim，只复制 requirements 和 app，创建 UID 10001 非 root 用户，并固定单 Uvicorn worker。
+3. `.dockerignore` 采用允许列表，`.env`、测试缓存、本地数据库、证书和整个无关工作区不会进入构建上下文。
+4. 服务器 Compose 从镜像仓库拉取后端，根文件系统只读，仅 `/tmp` 和 `/app/data` 可写；`auth.db` 保存到命名卷，容器替换不删除账号。
+5. 后端只 expose 8000 到 Docker 网络，不映射宿主机端口。Nginx 是唯一公网入口，发布 80/443，并把 HTTPS 请求反向代理到 backend:8000。
+6. 首次启动使用 HTTP-only Nginx，只暴露 ACME Challenge 路径；Certbot 5.4 使用 shortlived Webroot 流程申请 `124.220.76.94` IP 证书，成功后切换 HTTPS Nginx。
+7. 证书续期脚本每次执行 `certbot renew` 后 reload Nginx，部署文档要求每 6 小时由 cron 调用，以覆盖约 6 天有效期的 IP 证书。
+8. `APP_ENV=production` 时启动前检查 JWT_SECRET、邀请码、vivo AppID/AppKey 和 WSS 地址，配置不完整就拒绝服务。
+9. Android Release 地址固定为 `https://124.220.76.94`，Debug 的本机和模拟器地址保持不变。
+
+## 为什么这样设计
+
+服务器只有约 2GB 内存且暂不配置 Swap，因此把跨架构构建放在 Mac，服务器只执行 pull 和 run。后端使用 SQLite 和进程内限流，多 worker 会产生写竞争和每进程独立计数，所以生产 CMD 明确固定一个 worker。Nginx 与后端分离后，8000 不暴露公网，TLS 私钥也不会进入业务镜像。证书申请采用 HTTP Bootstrap 与 HTTPS 正式配置两阶段，避免 Nginx 在证书文件尚不存在时启动失败。
+
+## 如何测试
+
+1. 执行 `backend/.venv/bin/python -m pytest -q`，43 项测试通过，新增 3 项测试覆盖本地环境放行、生产缺少密钥拒绝启动、完整生产配置通过。
+2. 对 5 个部署脚本执行 `bash -n`，语法检查通过。
+3. 用示例环境文件生成临时部署副本并执行 `docker compose config --quiet`，生产 Compose 解析通过。
+4. 执行 Android `./gradlew test lint assembleRelease`，76 个任务成功；生成的 Release BuildConfig 只包含 `https://124.220.76.94`，开发回退地址为空。
+5. 执行 `docker buildx build --platform linux/amd64 --load` 完成实际跨架构构建；镜像检查确认为 `linux/amd64`，默认运行用户为 `10001:10001`。
+6. 以 `APP_ENV=production` 但不提供密钥启动容器，应用按预期拒绝启动并列出缺失配置。
+7. 提供完整测试配置后启动容器，`/api/v1/health` 返回 `status=ok` 与 `environment=production`；容器内 `id` 确认后端以非 root 用户运行，SIGINT 后 Uvicorn 优雅退出。
+
+## 遇到问题如何优化
+
+Docker Hub 鉴权在校园网下发生 reset/timeout，导致首次构建无法拉取基础镜像。为了不使用来源不明的加速站，改用 AWS Public ECR 中的 Docker Official Images Python 镜像，并固定 `linux/amd64` manifest digest，最终完成可重复构建和容器验证。本机首次跨架构启动较慢，但应用启动、内置健康检查和宿主机访问均正常。
+
+## 后续优化点
+
+- 上云后补做 SQLite 命名卷持久化验收：注册测试账号、替换后端容器、再次登录，确认账号数据仍存在。
+- 创建腾讯云 TCR 私有仓库并分别在 Mac 与服务器执行交互式 `docker login`；凭据不得写入脚本或 Git。
+- 首次上云先走 Certbot Staging，再申请 Production，验证证书 SAN、Android 真机 TLS 握手和自动续期日志。
+- 定期备份 `xiaov-task_backend_data` 卷中的 auth.db，并实测镜像标签回滚；禁止使用漂移的 latest 标签。
+- 当前图片 OCR 接口仍需改成有界流式读取，避免 8MB 后置检查之前由 `request.body()` 完整聚合。
