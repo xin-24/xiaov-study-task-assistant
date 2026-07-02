@@ -536,3 +536,559 @@ Docker Hub 鉴权在校园网下发生 reset/timeout，导致首次构建无法�
 - 首次上云先走 Certbot Staging，再申请 Production，验证证书 SAN、Android 真机 TLS 握手和自动续期日志。
 - 定期备份 `xiaov-task_backend_data` 卷中的 auth.db，并实测镜像标签回滚；禁止使用漂移的 latest 标签。
 - 当前图片 OCR 接口仍需改成有界流式读取，避免 8MB 后置检查之前由 `request.body()` 完整聚合。
+
+# Android Release 临时 HTTP 公网接入
+
+## 修改了哪些文件
+
+- 生产地址与构建校验：`Android/gradle.properties`、`Android/app/build.gradle`
+- Android 明文网络策略：`Android/app/src/main/AndroidManifest.xml`、`Android/app/src/main/res/xml/network_security_config.xml`
+- 部署说明：`backend/README.md`、`deploy/README.md`
+- 开发记录：`docs/dev-log.md`、`docs/interview-notes.md`
+
+## 核心实现流程
+
+1. Release 唯一后端地址改为 `http://124.220.76.94:18080`，继续清空 adb reverse 和局域网回退地址。
+2. Gradle 生产地址校验改为只接受 `http://` 或 `https://`，仍拒绝缺少协议的无效地址。
+3. Release Manifest 和 Network Security Config 同时允许 cleartext，使 Android 9+ 能访问已公开的 18080 端口。
+4. Debug 环境原有的本机、模拟器和局域网地址保持不变。
+
+## 为什么这样设计
+
+当前是约 20 人使用的比赛临时部署，用户明确选择暂不申请 IP HTTPS 证书，后端已通过宿主机 18080 映射到容器 8000。客户端仍只保留一个生产地址，避免公网请求失败时将密码或 Token 发给开发回退服务。这是明确接受传输风险的临时方案，不把高位端口当作加密或安全边界。
+
+## 如何测试
+
+1. 在 Mac 访问 `http://124.220.76.94:18080/api/v1/health`，返回 `status=ok` 和 `environment=production`。
+2. 执行 `./gradlew test lint assembleRelease`，76 个 Gradle 任务成功。
+3. 检查 Release BuildConfig，确认 `BACKEND_BASE_URL=http://124.220.76.94:18080`，两个开发回退地址为空。
+4. 检查 Release 合并 Manifest 与打包资源，确认 `usesCleartextTraffic=true` 和 `cleartextTrafficPermitted=true`。
+5. 成功生成 `app-release-unsigned.apk`。
+
+## 遇到问题如何优化
+
+原 Release 同时有 Gradle HTTPS 前缀检查、Manifest 明文开关和 Network Security Config 三层约束，只修改 `gradle.properties` 会在构建期失败，或在运行期被 Android 拒绝。本次同步调整并检查最终构建产物，确保源文件与 Release 行为一致。
+
+## 后续优化点
+
+- HTTP 会明文传输登录密码、Bearer Token、语音、OCR 图片和对话，比赛结束后应优先恢复 HTTPS。
+- 切换 HTTPS 时同步恢复 Gradle 强制 `https://`、Manifest `usesCleartextTraffic=false` 和 Network Security Config `cleartextTrafficPermitted=false`。
+- 高位端口只能减少部分随机扫描噪声，不能防止端口扫描、窃听、重放或中间人攻击。
+- 发布给用户前还需完成 Release 正式签名和真机端到端验收。
+
+# Android直接语音输入与ASR识别
+
+## 修改了哪些文件
+
+- Android/app/src/main/AndroidManifest.xml
+- Android/app/src/main/java/com/example/xiaovtask/di/ServiceLocator.java
+- Android/app/src/main/java/com/example/xiaovtask/service/asr/VoiceRecorder.java
+- Android/app/src/main/java/com/example/xiaovtask/service/asr/PcmVoiceRecorder.java
+- Android/app/src/main/java/com/example/xiaovtask/service/asr/PcmWavFile.java
+- Android/app/src/main/java/com/example/xiaovtask/ui/main/MainActivity.java
+- Android/app/src/main/java/com/example/xiaovtask/ui/input/InputViewModel.java
+- Android/app/src/main/java/com/example/xiaovtask/ui/input/InputFragment.java
+- Android/app/src/main/res/layout/fragment_input.xml
+- Android/app/src/main/res/values/strings.xml
+- Android/app/src/test/java/com/example/xiaovtask/service/asr/PcmWavFileTest.java
+- docs/demo-acceptance-checklist.md
+- docs/dev-log.md
+- docs/interview-notes.md
+
+## 核心实现流程
+
+1. 输入页点击“开始语音输入”，由 MainActivity 的 ActivityResultLauncher 在 UI 层请求 RECORD_AUDIO 权限。
+2. 权限通过后，InputViewModel 调用 VoiceRecorder 异步接口；PcmVoiceRecorder 在 AppExecutors.networkIO 中启动 AudioRecord。
+3. AudioRecord 按 16kHz、16bit、单声道采集 PCM，后台写入缓存 WAV；录音期间通过 AppResult.STREAMING 驱动按钮切换为“停止并识别”。
+4. 用户停止或达到 60 秒上限后，录音服务补全 WAV 头并返回 Uri；InputViewModel 自动调用现有 NoticeRepository.analyzeNoticeAudio。
+5. RemoteNoticeAnalyzer 继续上传 WAV 到后端，后端完成 vivo ASR 转写和通知字段抽取，成功后进入原有识别确认页。
+6. 离开输入页时调用 cancelRecording，停止麦克风并删除未完成缓存；原有 PCM/WAV 文件选择入口保留为独立按钮。
+
+## 为什么这样设计
+
+后端已经具备 PCM/WAV 上传、vivo ASR 和字段抽取闭环，因此客户端只新增可替换的录音能力，不重复实现识别协议。危险权限只由 UI 层发起；AudioRecord 和文件 IO 全部在统一后台线程执行；ServiceLocator 仍是全局依赖唯一入口。录音使用后端原生要求的 16kHz 单声道 PCM WAV，避免引入转码库和压缩格式兼容问题。
+
+## 如何测试
+
+1. 新增 PcmWavFileTest，校验 RIFF/WAVE/data 标识、采样率、声道数、位深、数据长度和文件总长度。
+2. 执行 `./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease`，Debug/Release 构建与 27 个 Android 单元测试通过。
+3. 执行 `backend/.venv/bin/python -m pytest -q`，43 个后端测试通过，存在 1 条 TestClient 依赖弃用警告。
+4. 检查 Debug 合并 Manifest，确认包含 RECORD_AUDIO 和可选 microphone feature。
+5. 当前执行环境无法建立 ADB 真机连接，仍需按 demo-acceptance-checklist.md 在真机验证授权、开始/停止、60 秒自动结束和识别确认页跳转。
+
+## 遇到问题如何优化
+
+录音开始与页面销毁可能发生在不同后台任务中。若只在 AudioRecord 初始化后标记活跃，快速离开页面会出现取消先执行、录音后启动的竞态；当前在录音任务入队前先占用状态，使取消请求可以拦截尚未初始化的录音。录音少于半秒时直接提示，不把近似空音频提交给 ASR。
+
+## 后续优化点
+
+- 真机补充不同品牌设备的 AudioRecord 初始化、权限永久拒绝和来电抢占测试。
+- 增加实时音量或录音时长展示，让用户更明确地感知麦克风状态。
+- 如需边说边出字，可把整段 WAV 上传升级为客户端到后端的流式 ASR 会话。
+- 为录音状态增加可保留的 AndroidX ViewModel，进一步完善旋转屏幕时的状态恢复。
+
+# 小V语音提问ASR输入
+
+## 修改了哪些文件
+
+- 后端纯转写接口：`backend/app/api/audio.py`、`backend/app/main.py`、`backend/app/schemas/audio.py`
+- Android ASR 与共享录音状态：`Android/app/src/main/java/com/example/xiaovtask/service/asr/AsrService.java`、`RemoteAsrService.java`、`VoiceRecordingSession.java`
+- 二进制内容上传复用：`Android/app/src/main/java/com/example/xiaovtask/util/ContentUriBodyWriter.java`、`RemoteNoticeAnalyzer.java`
+- 依赖与常量：`Android/app/src/main/java/com/example/xiaovtask/di/ServiceLocator.java`、`constant/AppConstants.java`
+- 通知输入复用：`Android/app/src/main/java/com/example/xiaovtask/ui/input/InputViewModel.java`、`InputFragment.java`
+- 小V页面：`Android/app/src/main/java/com/example/xiaovtask/ui/ask/AskVViewModel.java`、`AskVFragment.java`、`Android/app/src/main/res/layout/fragment_ask_v.xml`、`strings.xml`
+- 测试与文档：`backend/tests/test_vivo_asr.py`、`Android/app/src/test/java/com/example/xiaovtask/service/asr/VoiceRecordingSessionTest.java`、`backend/README.md`、`docs/demo-acceptance-checklist.md`、`docs/dev-log.md`、`docs/interview-notes.md`
+
+## 核心实现流程
+
+1. 小V输入栏点击“语音”，沿用 MainActivity 的 ActivityResultLauncher 在 UI 层申请麦克风权限。
+2. AskVViewModel 与 InputViewModel 都通过 VoiceRecordingSession 管理开始、停止、取消和晚到回调，再复用同一个 VoiceRecorder 接口。
+3. 小V录音完成后，RemoteAsrService 在 networkIO 上传 WAV 到 `/api/v1/ai/audio/transcribe`。
+4. 后端复用音频大小限制、PCM/WAV 规范化和 VivoAsrService，只返回转写文本，不触发 NoticeRecognitionService 字段抽取。
+5. Android 收到文本后回填小V输入框并恢复控件，由用户检查后手动发送；通知页仍走“ASR → 字段抽取 → 确认页”。
+
+## 为什么这样设计
+
+小V提问和通知识别对 ASR 后续处理的语义不同：前者需要可编辑的自然语言文本，后者需要结构化任务字段。拆出纯 ASR 接口可以避免小V语音误走通知抽取，也避免识别偏差未经确认就触发聊天或任务操作。共享 VoiceRecordingSession 统一了两处录音状态和页面销毁清理，网络、ContentResolver 与文件读取仍只在后台线程执行。
+
+## 如何测试
+
+1. 执行 `backend/.venv/bin/python -m pytest -q`，44 项测试通过；新增测试确认纯 ASR 接口返回去除首尾空白的文本，且不会调用通知字段抽取。
+2. 执行 Android `testDebugUnitTest assembleDebug`，29 项单元测试及 Debug 构建通过；新增 2 项 VoiceRecordingSession 测试覆盖重复停止和取消后晚到回调。
+3. 执行 Android `lintDebug assembleRelease`，lint 与 Release 构建通过。
+4. `git diff --check` 通过，没有空白符错误。
+
+## 遇到问题如何优化
+
+Gradle 在受限环境中需要绑定本地 daemon socket，且用户级缓存锁不可写。验证时改用工作区外的临时可写 `GRADLE_USER_HOME`、复制已有依赖缓存并离线运行 Gradle，避免重新下载依赖；最终 Debug、lint 和 Release 均成功。ContentUri 的 MIME 推断同时抽成公共写入器，避免通知音频和小V音频各自复制一套文件读取逻辑。
+
+## 后续优化点
+
+- 真机验证小V页首次授权、权限拒绝、连续录音、60 秒自动停止和网络中断恢复。
+- 增加录音计时与音量反馈，并评估按住说话交互。
+- 如比赛演示需要更低延迟，可升级为流式 ASR 与增量字幕，但仍保留发送前确认。
+- 为进行中的纯 ASR 请求增加可取消句柄，页面离开时主动取消网络连接。
+
+# Android Debug模拟器公网后端连接修复
+
+## 修改了哪些文件
+
+- Android 构建地址：`Android/app/build.gradle`
+- 后端候选地址顺序：`Android/app/src/main/java/com/example/xiaovtask/util/BackendUrlProvider.java`
+- 开发记录：`docs/dev-log.md`、`docs/interview-notes.md`
+
+## 核心实现流程
+
+1. 检查 Debug BuildConfig、模拟器安装包 flags 和 Logcat，确认已安装的是 Debug APK。
+2. 日志显示 Debug 只请求 `127.0.0.1:8000`、`10.0.2.2:8000` 和失效的旧局域网地址，没有请求当前公网服务器。
+3. 将 Debug 的 `BACKEND_BASE_URL` 改为复用 `XIAOV_BACKEND_URL`，即当前比赛公网地址；保留 adb reverse 与 `10.0.2.2` 作为本地开发回退。
+4. BackendUrlProvider 优先加入主地址，公网失败后才尝试本地回退，避免正常比赛环境先产生无意义的本机连接错误。
+5. 重新构建 Debug APK 并覆盖安装到当前模拟器，保留原应用数据。
+
+## 为什么这样设计
+
+Release 已经读取 `XIAOV_BACKEND_URL`，但 Android Studio 默认运行 Debug，两个变体地址不一致导致“Release 能连、模拟器不能连”。Debug 主地址复用同一配置可以让当前比赛环境行为一致，同时保留本地回退能力，未来调试本机后端时仍可通过 adb reverse 或模拟器宿主机地址访问。
+
+## 如何测试
+
+1. 宿主机访问 `http://124.220.76.94:18080/api/v1/health` 返回 HTTP 200。
+2. 模拟器执行 TCP 探测，确认可连接 `124.220.76.94:18080`，且没有系统 HTTP 代理。
+3. 公网 `/api/v1/auth/login` 对无效测试账号返回预期 HTTP 401，证明登录路由正常响应。
+4. 执行 Android `testDebugUnitTest lintDebug assembleDebug`，29 项单元测试、lint 和 Debug 构建通过。
+5. 检查生成的 Debug BuildConfig，主地址为 `http://124.220.76.94:18080`；`adb install -r` 覆盖安装成功。
+6. `git diff --check` 通过。
+
+## 遇到问题如何优化
+
+最初只检查了 `gradle.properties`，但该属性此前仅进入 Release buildType。通过 dumpsys 确认模拟器安装包带 `DEBUGGABLE` 标记，再结合 Logcat 中三个失败 URL，才定位到变体配置分叉。模拟器缺少 wget/curl 工具，因此使用 TCP 探测验证设备侧连通性，并用宿主机 curl 验证完整 HTTP 健康与登录路由。
+
+## 后续优化点
+
+- 将 Debug 后端模式做成明确的 Gradle 属性，支持“公网比赛服”和“本机开发服”一键切换。
+- 在仅 Debug 可见的诊断页展示当前主后端地址和健康检查结果，减少依赖 Logcat 排查。
+- 比赛结束后恢复 HTTPS，避免登录密码、Token、语音和聊天内容通过明文 HTTP 传输。
+
+# 主框架底部导航视觉优化
+
+## 修改了哪些文件
+
+- 主框架布局：`Android/app/src/main/res/layout/activity_main.xml`
+- 底部导航背景：`Android/app/src/main/res/drawable/bg_nav.xml`
+- 导航项状态背景：`Android/app/src/main/res/drawable/bg_bottom_nav_item.xml`
+- 开发记录：`docs/dev-log.md`、`docs/interview-notes.md`
+
+## 核心实现流程
+
+1. 保留 `fragmentContainer` 与四个导航 TextView 的原 id、类型和等权重布局，不改变 Fragment 切换入口。
+2. 主页面改用全局 `bg_app` 与语义化背景色，Fragment 容器继续占据剩余空间。
+3. 底部导航使用 64dp 高度、左右与底部留白、16dp 圆角、细描边和 elevation，形成悬浮卡片感。
+4. 每个导航项在容器内保持约 52dp 的实际点击高度，满足不低于 48dp 的触控要求。
+5. 新增 state selector：MainActivity 现有 `setSelected` 调用会自动切换 `bg_bottom_nav_item_selected`，按下未选中项时也提供即时反馈。
+
+## 为什么这样设计
+
+项目现有 MainActivity 已集中维护导航选中状态、文字颜色、字体粗细和图标 tint。让 XML selector 消费同一个 selected 状态，可以增加现代选中背景而不复制状态逻辑，也不需要替换 BottomNavigationView 或改动 Fragment 事务。悬浮容器仍位于普通垂直布局中，不会覆盖 Fragment 内容。
+
+## 如何测试
+
+1. 使用 xmllint 校验 `activity_main.xml`、`bg_nav.xml` 和 `bg_bottom_nav_item.xml` 语法。
+2. 执行 `./gradlew :app:assembleDebug`，资源链接、Java 编译、Dex 与 Debug APK 打包全部通过。
+3. 静态核对 `fragmentContainer`、`navHome`、`navTask`、`navAskV`、`navMine` id 均保留。
+4. 检查 MainActivity 的 `updateNavItem`，确认继续通过 `setSelected` 驱动四个导航项状态。
+
+## 遇到问题如何优化
+
+如果直接在首页导航项上写固定背景，切换页面后背景不会跟随。通过 selector 监听 `state_selected`，复用 MainActivity 已有状态更新，避免新增 Java 分支。导航容器去掉独立分割线，改用卡片描边和上方阴影，减少视觉噪声。
+
+## 后续优化点
+
+- 真机检查不同字体缩放下图标与标签是否仍居中。
+- 在后续允许处理系统窗口时统一验证 Android 15 手势导航与 WindowInsets。
+- 页面逐个迁移完成后，再统一评估底栏图标的线宽和选中态矢量样式。
+
+# 首页今日学习行动台视觉优化
+
+## 修改了哪些文件
+
+- 首页布局：`Android/app/src/main/res/layout/fragment_home.xml`
+- 开发记录：`docs/dev-log.md`、`docs/interview-notes.md`
+
+## 核心实现流程
+
+1. 顶部使用 MaterialCardView 重组 Hero 区，将动态问候、日期、今日学习提示和“输入通知”主行动集中在首屏。
+2. 保留 `homeAdviceCard` 的 LinearLayout 类型，在内部加入 MaterialCardView，形成带警示描边、风险等级 Chip 和主次按钮的 AI 风险雷达。
+3. 将今日必须开始、24 小时内截止、已逾期三个动态列表统一为相同圆角、描边、内边距的分区卡片。
+4. 保留 `homeCareCard` 的 LinearLayout 类型，在内部加入低饱和信息色卡片与描边按钮，作为不抢占任务优先级的关怀建议。
+5. 本周概览使用四个等权重、低饱和背景的轻量 MaterialCardView，分别承载待办、进行中、已完成和已结束数量。
+6. 所有 Java 绑定 id 原样保留，Button 替换为兼容 `android.widget.Button` 引用的 MaterialButton。
+
+## 为什么这样设计
+
+首页的核心目标是让用户先获得“今天做什么”的行动答案，而不是先浏览统计。Hero 把输入入口提前，风险卡和三类任务分区按紧迫度向下排列，周统计放在末尾作为回顾信息。对 Java 明确声明为 LinearLayout 的可显隐卡片采用外层兼容容器，既获得 Material 视觉又避免 ClassCastException，也不需要改业务逻辑。
+
+## 如何测试
+
+1. 使用 xmllint 校验 `fragment_home.xml` 语法。
+2. 静态检查需求列出的 25 个 id，确认均存在且没有重复。
+3. 核对 `homeAdviceCard`、`homeCareCard` 仍为 LinearLayout，三个动态列表容器仍为 LinearLayout，MaterialButton 可赋值给现有 Button 字段。
+4. 执行 `./gradlew :app:assembleDebug`，资源链接、Java 编译、Dex 与 Debug APK 打包通过。
+
+## 遇到问题如何优化
+
+若直接把 `homeAdviceCard` 或 `homeCareCard` 改成 MaterialCardView，HomeFragment 中的 LinearLayout 字段会在 findViewById 赋值时发生类型转换崩溃。当前通过外层保留原类型和 id、内层负责视觉的方式解决；外层被设为 GONE 时，整个 Material 卡片也会正确隐藏。
+
+## 后续优化点
+
+- 真机检查动态任务标题较长时，首页行项目的课程和剩余时间是否拥挤。
+- 后续允许改 HomeFragment UI 构建代码时，将动态创建的任务行迁移为独立 XML item，继续复用全局尺寸和颜色。
+- 验证大字体模式下四列统计标签，必要时在不改变业务的情况下改成两行两列布局。
+
+# 任务列表与学习行动卡视觉优化
+
+## 修改了哪些文件
+
+- 任务列表页面：`Android/app/src/main/res/layout/fragment_task.xml`
+- 学习行动卡：`Android/app/src/main/res/layout/item_learning_card.xml`
+- 任务页状态背景：`Android/app/src/main/res/drawable/bg_task_tabs.xml`、`bg_task_status_neutral.xml`
+- Adapter UI 绑定：`Android/app/src/main/java/com/example/xiaovtask/ui/task/TaskAdapter.java`
+- 开发记录：`docs/dev-log.md`、`docs/interview-notes.md`
+
+## 核心实现流程
+
+1. 任务页使用全局背景、标题层级、主创建按钮和胶囊筛选容器，RecyclerView 保持原加载与空状态切换流程。
+2. 学习行动卡根节点改成 MaterialCardView，使用 16dp 圆角、浅描边、轻阴影和 ripple，核心信息置顶，复杂信息进入浅色信息区。
+3. 时间信息改为并排的开始与截止 Chip；子任务区保留动态 CheckBox 和进度条，并新增明确的进度摘要文本。
+4. 主操作使用 48dp MaterialButton，取消和删除使用 40dp 文字按钮，避免五个操作在同一行拥挤。
+5. 按新 XML 契约最小调整 TaskAdapter 的子任务与澄清字段 id，状态颜色切换到语义化 color/drawable，动态 CheckBox 尺寸与颜色读取资源。
+6. 数据列表、状态判断、按钮可用条件、点击回调、JSON 解析和子任务切换业务逻辑保持不变。
+
+## 为什么这样设计
+
+任务卡优先回答“是什么、什么时候、当前状态、下一步做什么”，材料、置信度、澄清和证据只在有数据时以弱化信息区出现。操作拆成主操作行和次要操作行，既保留全部能力，也降低误触删除的风险。Adapter 只适配 View id 和视觉资源，没有引入 DiffUtil 或改变任务状态机。
+
+## 如何测试
+
+1. 使用 xmllint 校验两个布局与两个新增 drawable。
+2. 静态核对 fragment_task 的 8 个要求 id 和 item 的 23 个要求 id 均存在。
+3. 检查 TaskAdapter 所有 findViewById 均能在新 item XML 中找到类型兼容的 View。
+4. 执行 `./gradlew :app:assembleDebug`，资源链接、Java 编译、Dex 和 Debug APK 打包通过。
+5. 执行 `git diff --check`，本轮文件无空白符错误。
+
+## 遇到问题如何优化
+
+需求指定的新 id 与旧 Adapter 使用的 `taskSubtaskBlock/taskSubtaskTitle/taskClarificationNotesText` 不一致。没有保留两套重复 View，而是将现有 UI 字段最小映射到 `taskSubtaskContainer/taskSubtaskProgressText/taskClarificationOptionsText`。首次资源构建还发现 Material 1.12.0 不公开 `app:insetTop/app:insetBottom`，删除非必要属性后继续用明确的 View 高度保证点击区域。
+
+## 后续优化点
+
+- 真机验证窄屏和大字体下“专注 25 分钟”等按钮文案是否需要缩短。
+- 单独阶段引入 ListAdapter + DiffUtil，减少整表刷新，但不与视觉迁移混做。
+- 如增加任务详情页，可让卡片根点击真正进入详情；当前卡片 ripple 仅提供触摸反馈，子操作仍由独立按钮处理。
+
+# Android 全页面按序视觉整改与体验收尾
+
+## 修改了哪些文件
+
+- 页面布局：`activity_auth.xml`、`fragment_input.xml`、`fragment_confirm.xml`、`fragment_ask_v.xml`、`item_chat_message.xml`、`fragment_mine.xml`、`dialog_edit_profile.xml`
+- 体验收尾：`activity_main.xml`、`fragment_home.xml`、`fragment_task.xml`、`item_learning_card.xml`、新增 `item_home_task_compact.xml`
+- UI 适配：`HomeFragment.java`、`ConfirmFragment.java`、`AskVFragment.java`、`ChatMessageAdapter.java`、`TaskFragment.java`、`MainActivity.java`、`MineFragment.java`
+- 设计资源：`strings.xml`、`dimens.xml`、聊天气泡、首页紧凑任务行和任务 Tab 相关 drawable
+
+## 核心实现流程
+
+1. 先修复 app Gradle 文件中的断裂注释，恢复可用的构建基线。
+2. 按“通知输入 → 识别确认 → 小V问答 → 登录 → 我的”顺序，将旧页面迁移为统一的 Material 卡片、按钮和输入框体系，保留原 id 与 Java 基类兼容性。
+3. 将首页动态创建的任务行迁移到独立 XML，通过 HomeFragment 只绑定数据、状态色与跳转行为，去掉 Java 内的裸色值和 dp/sp。
+4. 任务卡没有整卡点击行为，因此移除根卡的 clickable/ripple，避免产生可点但无响应的错误暗示；筛选 Tab 的实际点击区域补足 48dp。
+5. 聊天气泡宽度由固定 320dp 改为屏宽 76% 且最大 520dp，输入法发送动作接入原 sendQuestion 流程。
+6. 主页面和登录页补充系统栏适配；底栏图标切换为 AppCompat drawable API；登录字段增加正确的 autofillHints，其他业务表单关闭无意义自动填充。
+7. 用户可见问候、日期、倒计时、默认时长和占位内容全部资源化，动态 UI 的颜色、间距和字号统一读取语义资源。
+
+## 为什么这样设计
+
+这次整改以“先主流程、后个人与边缘状态、最后统一交互细节”为顺序，能让每一步都在已有业务契约上渐进验证。Material 控件均选择原 Java 字段的子类，例如 TextInputEditText 兼容 EditText、MaterialButton 兼容 Button；对必须保持 LinearLayout 的显隐容器，则保留外层类型并在内部放置 MaterialCardView。首页动态行独立成 XML 后，视觉规范不再散落在 Java 中，也更容易在大字体、平板和后续主题调整时维护。
+
+## 如何测试
+
+1. 分页面执行 `:app:assembleDebug`，输入页、确认页、小V页、登录页、我的页与最终 UI 基线均完成资源链接和 Java 编译验证。
+2. 使用 `xmllint --noout` 校验 `res` 下全部 XML，结果通过。
+3. 执行 `git diff --check`，无空白符错误。
+4. 执行 lint，针对 UI 修复自动填充、兼容 drawable、Locale、硬编码文案和无效新属性；未在本轮引入 DiffUtil，也未处理网络安全等非 UI 警告。
+
+## 遇到问题如何优化
+
+Material 1.12.0 不支持布局中使用 `app:insetTop/app:insetBottom`，因此删除非必要属性并以明确的 48dp View 高度保证触控区域。Gradle Wrapper 在当前执行环境偶发长时间不回传日志，验证时改用已安装的 Gradle 可执行文件并读取明确退出码。任务卡最初保留了 ripple，但 Adapter 没有整卡监听；最终移除假反馈，只让真实按钮和首页可跳转任务行保留点击态。
+
+## 后续优化点
+
+- 用真机分别验证 320dp 窄屏、字体 1.3x/1.5x、横屏和 Android 15 手势导航。
+- 后续单独引入 ListAdapter + DiffUtil，避免与本轮视觉改动混合回归。
+- 若新增任务详情页，再恢复整卡点击与 ripple，并提供明确的页面去向。
+- 结合截图回归补充深色主题与多语言布局，不在当前浅色 Demo 阶段强行扩展。
+
+# Android 真机适配收尾修复
+
+## 修改了哪些文件
+
+- 窗口配置：`AndroidManifest.xml`
+- Activity 根布局：`activity_main.xml`、`activity_auth.xml`
+- 响应式页面：`fragment_home.xml`、`fragment_task.xml`、`item_learning_card.xml`
+- Activity 接入：`MainActivity.java`、`AuthActivity.java`
+- 新增工具：`util/WindowInsetsUtil.java`
+- 记录：`docs/dev-log.md`、`docs/interview-notes.md`
+
+## 核心实现流程
+
+1. MainActivity 与 AuthActivity 显式启用 edge-to-edge，并通过统一工具读取系统栏、刘海和 IME Insets。
+2. Insets 在原始 padding 基础上叠加，避免导航栏、状态栏和软键盘覆盖内容；两个 Activity 均声明 `adjustResize`。
+3. 任务页标题与创建按钮改为纵向排列，避免窄屏和大字体下互相挤压。
+4. 任务卡的开始/截止时间以及主操作按钮改为纵向全宽排列，取消/删除触控高度提升到 48dp。
+5. 首页四列统计改为 2×2，保留全部统计 id 和数据绑定。
+
+## 为什么这样设计
+
+targetSdk 35 的 edge-to-edge 行为不能只依赖 `fitsSystemWindows`。统一的 WindowInsetsUtil 能让 Android 7 到 Android 15 使用同一套安全区逻辑，且不缓存 Activity/View。纵向任务操作牺牲少量纵向空间，换取窄屏、大字体和长文案下更稳定的可读性与点击准确度。
+
+## 如何测试
+
+1. 全量 XML 使用 `xmllint --noout` 校验通过。
+2. `git diff --check` 通过。
+3. `:app:assembleDebug` 通过。
+4. `:app:lintDebug` 通过，结果为 0 errors、73 warnings，本轮文件无新增警告。
+5. `:app:testDebugUnitTest` 通过。
+
+## 遇到问题如何优化
+
+单纯使用 `fitsSystemWindows` 无法同时清晰处理刘海和键盘，因此改为 WindowInsetsCompat 的类型并集；Insets 每次都基于初始 padding 计算，避免重复分发时 padding 累加。首页统计首次拆行时分组位置不正确，重新按“待办/进行中、已完成/已结束”两组调整并再次校验 XML。
+
+## 后续优化点
+
+- 真机检查输入法切换动画，必要时加入 WindowInsetsAnimationCompat。
+- 使用 Android Studio Layout Validation 覆盖 320dp、横屏和 1.5x/2.0x 字体。
+- 如任务卡纵向高度过长，可在后续详情页上线后折叠低频证据区，而不是重新压缩按钮。
+
+# 我的页面移除项目 Demo 信息
+
+## 修改了哪些文件
+
+- `Android/app/src/main/res/layout/fragment_mine.xml`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/mine/MineFragment.java`
+- `Android/app/src/main/res/values/strings.xml`
+- `docs/dev-log.md`、`docs/interview-notes.md`
+
+## 核心实现流程
+
+1. 删除“项目 / Demo 信息”整张 MaterialCardView。
+2. 移除 `mineInfoText`、`mineObserver`、`getMineInfo()`观察和 `loadInfo()`调用。
+3. 删除仅供该卡片使用的标题与说明文案，保留个人档案和当前能力区域。
+
+## 为什么这样设计
+
+项目版本、技术能力和真机提醒说明属于开发与演示信息，不是普通用户在个人中心需要持续查看的内容。直接移除整块及对应 UI 观察逻辑，比隐藏 View 更简洁，也避免无意义计算。
+
+## 如何测试
+
+1. 检查 `mineInfoText`、`mineObserver` 和卡片文案无残留引用。
+2. 使用 xmllint 校验布局与 strings.xml。
+3. 执行 Android Debug 构建与 Lint。
+
+## 遇到问题如何优化
+
+MineViewModel 中的系统信息能力暂时保留，避免把单纯 UI 调整扩大成 ViewModel 重构；UI 不再订阅或触发这部分数据。
+
+## 后续优化点
+
+- 若未来需要诊断信息，可放到仅开发版可见的调试页面。
+- “当前能力”区域后续可按真实功能开通状态动态展示。
+
+# Android 核心界面体验专项优化
+
+## 修改了哪些文件
+
+- 任务卡：`item_learning_card.xml`、`TaskAdapter.java`、`menu_task_actions.xml`、`ic_more_vert.xml`
+- 底部导航：`activity_main.xml`、`MainActivity.java`、`menu_bottom_navigation.xml`、`bottom_navigation_item_color.xml`、`fragment_enter_fade.xml`、`fragment_exit_fade.xml`
+- 空状态与加载：`fragment_task.xml`、`TaskFragment.java`、`fragment_ask_v.xml`、`AskVFragment.java`、`view_task_skeleton_card.xml`、`bg_skeleton_line.xml`、`loading_pulse.xml`、`LoadingAnimationUtil.java`
+- 个人中心：`fragment_mine.xml`、`MineFragment.java`、`MineViewModel.java`、`MineLearningStats.java`、`ReminderSettingsState.java`、`ClearLearningDataResult.java`、`LearningStatsCalculator.java`
+- 数据管理：`DataManagementRepository.java`、`SqliteDataManagementRepository.java`、`TaskDao.java`、`SubTaskDao.java`、`ReminderDao.java`、`FocusSessionDao.java`、`FocusRepository.java`、`SqliteFocusRepository.java`、`ServiceLocator.java`
+- 公共资源与测试：`strings.xml`、`styles.xml`、`dimens.xml`、`AppConstants.java`、`LearningStatsCalculatorTest.java`
+
+## 核心实现流程
+
+1. 任务卡默认只展示标题、课程、状态、截止时间、子任务进度和当前操作；材料、澄清、证据和 AI 推理收进可展开详情，取消/删除收进更多菜单。
+2. 自定义 TextView 底栏迁移为 Material `BottomNavigationView`，保留原四个菜单 id 和 Fragment 切换入口，增加页面淡入淡出、重选处理、Tooltip 和选中微动效。
+3. 任务页与小V页将单独 ProgressBar 升级为轻量骨架屏，用原生属性动画实现呼吸效果；空状态改为带标题、解释和行动按钮的 Material 卡片。
+4. 个人中心从 Repository 异步获取任务和专注会话，在纯计算类中生成完成率、完成数、专注时长和连续学习天数；提醒行只展示真实权限状态并复用 Activity 的权限请求入口。
+5. 导出使用系统文档选择器，数据库快照在 `diskIO` 读取，JSON 在 `networkIO` 写入；清除先用 SQLite 事务删除学习数据，成功后再从后台取消真实提醒。
+
+## 为什么这样设计
+
+任务列表先服务“快速判断下一步”，低频证据只在用户需要时展开。底部导航使用官方 Material 控件补齐语义、长按提示和选中状态。空/加载状态不引入 shimmer 库，用原生 Animator 保持 Demo 轻量。个人中心的数据不做静态 mock；清除流程严格按“数据库先成功、系统提醒后撤销”处理，提醒取消失败也不否认数据已清除的事实。
+
+## 如何测试
+
+1. `xmllint --noout` 校验本轮布局、menu、selector、animator 和 drawable。
+2. `git diff --check` 检查空白符问题。
+3. `./gradlew :app:assembleDebug :app:lintDebug :app:testDebugUnitTest` 通过；Lint 为 0 errors、75 warnings。
+4. 全部 12 个测试集、31 个用例通过；`LearningStatsCalculatorTest` 覆盖取消任务排除、完成率、专注分钟、跨日连续学习和全空数据。
+5. 真机需走查任务详情展开、更多菜单、底栏切换、权限设置返回、JSON 导出与确认清除。
+
+## 遇到问题如何优化
+
+任务卡的旧取消/删除 id 可能被外部检查依赖，因此保留隐藏 View，真实交互迁移到 PopupMenu。骨架屏动画在 `onStop/onDestroyView` 停止，避免离屏继续运行。个人中心继续使用已有 Java/XML 架构，不引入 Compose、Room 或新 DI 容器。
+
+## 后续优化点
+
+- 真机与 Layout Validation 补充 320dp、1.5x/2.0x 字体和横屏回归。
+- 任务列表可在单独阶段迁移 `ListAdapter + DiffUtil`，减少全量刷新。
+- 专注统计可增加周/月趋势，但应先补充产品定义和图表无障碍描述。
+
+# 任务操作助手提示词增强
+
+## 修改了哪些文件
+
+- `backend/app/services/task_action_service.py`
+- `backend/tests/test_task_action.py`
+- `docs/dev-log.md`、`docs/interview-notes.md`
+
+## 核心实现流程
+
+1. 把任务操作提示词从简单的工具列表扩展为“职责边界、决策规则、目标抽取、输出约束、Few-shot”五部分。
+2. 明确当前解析器只有单轮消息，遇到代词、序数指代或目标缺失时不得猜测任务。
+3. 将疑问、否定、假设、普通问答与真实状态变更分开；复合操作不允许静默执行其中一部分。
+4. 约束 `target_task` 只能来自当前用户原话，不允许代词、空值或模型编造标题。
+5. 增加正常完成、普通问答、否定表达、模糊指代、复合操作和开始任务示例。
+
+## 为什么这样设计
+
+当前接口尚未传入真实任务列表和近期对话，提示词不能宣称已具备消歧能力。因此先采用保守策略：显式操作与显式任务才产出工具调用，不确定情况只做澄清。这能降低误触发，同时不改变现有 `<APIs>` 协议和 Android 二次确认流程。
+
+## 如何测试
+
+1. 在 `backend` 目录运行 `.venv/bin/python -m pytest tests/test_task_action.py -q`，5 项用例通过。
+2. 执行完整后端回归 `.venv/bin/python -m pytest -q`，46 项用例通过，只有 1 条已知 TestClient 弃用警告。
+3. 新增提示词回归检查，确保单轮限制、否定/假设边界、复合操作禁止和 Few-shot 不被意外删除。
+4. `git diff --check` 对本轮文件检查通过。
+
+## 遇到问题如何优化
+
+只修改提示词无法知道本地数据库是否有多个同名或相似任务。本轮没有在提示词中伪造这项能力，而是明确单轮边界并保守拒绝无法解析的指代。
+
+## 后续优化点
+
+- 向操作解析接口传入稳定任务 ID、标题、状态和近期对话。
+- 增加 `READY/CLARIFY/NONE/UNSUPPORTED` 决策状态，由客户端展示真实候选任务。
+- 验证 vivo 各路由模型的原生 Function Calling 兼容性后，再决定是否迁移协议。
+
+# 任务操作解析协议收口
+
+## 修改了哪些文件
+
+- `backend/app/services/task_action_service.py`
+- `backend/tests/test_task_action.py`
+- `docs/dev-log.md`、`docs/interview-notes.md`
+
+## 核心实现流程
+
+1. 提示词明确要求：调用工具时只输出 `<APIs>` 信封，不生成确认回复，确认文案由服务端和客户端统一生成。
+2. 把确认文案提取为 `ACTION_CONFIRMATION_REPLY` 常量，并注释这是避免模型自由文本与 UI 操作语义不一致的有意设计。
+3. `<APIs>` 解析由搜索匹配改为完整匹配，工具信封前后夹带自然语言时整体拒绝，不再静默丢弃附加文本。
+4. 移除旧 JSON action 的 fallback、归一化和置信度处理，未匹配唯一正式协议时统一返回无操作。
+5. 在 `parse_task_action` 注释中明确单轮请求是当前的保守设计，指代消解必须等未来请求同时携带近期对话和任务列表。
+6. 否定 Few-shot 回复改为更中性的“好的，有需要随时告诉我”。
+
+## 为什么这样设计
+
+任务状态变更是高风险输出，模型的自由文本不应参与构造最终确认语义。服务端确定性文案与 Android 二次确认可以确保用户看到稳定的操作提示。同时，旧 JSON fallback 已没有当前生成方支持，继续保留会增加从普通回答中误解析操作的入口。
+
+## 如何测试
+
+1. 在 `backend` 目录执行 `.venv/bin/python -m pytest tests/test_task_action.py -q`，7 项用例通过。
+2. 新增用例验证确认文案常量、信封外附加文本拒绝和 legacy JSON 拒绝。
+3. 执行 `.venv/bin/python -m pytest -q`，48 项后端用例通过，只有 1 条已知 TestClient 弃用警告。
+4. `git diff --check` 对本轮文件检查通过。
+
+## 遇到问题如何优化
+
+如果仅在提示词中说“不要输出附加文本”，模型偏离时解析器仍会用 `re.search` 取出信封并静默忽略其他内容。本轮将提示词约束与代码约束对齐，通过 `re.fullmatch` 让失败路径可预期。
+
+## 后续优化点
+
+- 引入稳定任务 ID 和候选列表后，再将确认文案完全收口到 Android `strings.xml`。
+- 引入历史对话时一并增加上下文长度、过期任务和提示注入防护。
+- 如再次需要协议迁移，使用明确的版本字段和迁移窗口，不长期保留宽松 fallback。
+
+# 后端 Docker AMD64 部署包打包（2026-07-02）
+
+## 修改了哪些文件
+
+- 业务代码和 Dockerfile 本轮不修改，直接打包当前 `backend/` 工作区内容。
+- 新增本条开发记录：`docs/dev-log.md`、`docs/interview-notes.md`。
+- 产物输出到项目外：`/Users/xin/Desktop/xiaov-backend-20260702-amd64.tar`，不进入 Git。
+
+## 核心实现流程
+
+1. 先执行完整后端测试，确认当前未提交工作区也处于可打包状态。
+2. 通过 Buildx 固定 `--platform linux/amd64`，从 ARM64 Mac 构建适配腾讯云 x86_64 服务器的 `xiaov-backend:20260702` 镜像。
+3. 用生产环境变量启动临时容器，验证健康接口、非 root 用户和优雅退出。
+4. 使用 `docker save` 导出 OCI 镜像包，并计算 SHA-256 用于上传后完整性校验。
+
+## 为什么这样设计
+
+当前只有一台比赛服务器，直接传输 tar 比新建镜像仓库更简单。镜像在 Mac 构建能避免腾讯云 2GB 内存主机承担 pip 安装和镜像压缩峰值，固定 AMD64 则避免 ARM64 镜像在服务器上无法启动。
+
+## 如何测试
+
+1. 执行 `.venv/bin/python -m pytest -q`，48 项后端测试全部通过，只有 1 条已知 TestClient 弃用警告。
+2. 实际构建 `xiaov-backend:20260702`，镜像元数据确认为 `linux/amd64`、约 58.8 MB、默认用户 `10001:10001`。
+3. 临时容器的 `/api/v1/health` 返回 `status=ok` 和 `environment=production`，容器内 `id` 确认为 `xiaov` 非 root 用户。
+4. 导出 tar 包约 56 MB，SHA-256 为 `bd20f3266ac0bebc1452343179fd91798f2d71b6e02ab7d1f0581dc0b517779b`。
+
+## 遇到问题如何优化
+
+初始检查时 Docker Desktop 未运行，Docker Socket 不存在；启动 Docker Desktop 后再进行构建。同时工作区存在用户的其他未提交改动，本轮不清理、不回退，镜像明确按当前工作区快照构建。
+
+## 后续优化点
+
+- 上传服务器后先校验 SHA-256，再执行 `docker load`。
+- 使用新版本替换旧容器时继续挂载现有 `xiaov-backend-data` 卷，不要删除账号数据。
+- 发布前应先提交并打 Git tag，让镜像版本可以与源码快照一一对应。
+- 如变为多台服务器或频繁发布，再迁移到私有镜像仓库和自动发布流水线。

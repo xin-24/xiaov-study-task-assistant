@@ -135,5 +135,5 @@ docker compose --env-file .env -f compose.prod.yml ps
 - 只运行一个 Uvicorn worker，确保 SQLite 写入和进程内限流口径一致。
 - Nginx 接收 80/443，后端 8000 只在 Docker 网络中可见。
 - 容器根文件系统只读，数据库卷和 `/tmp` 是仅有的可写区域。
-- Android Release 已指向 `https://124.220.76.94`，必须在正式证书验证成功后再分发 APK。
+- Android Release 当前为比赛临时 HTTP 地址 `http://124.220.76.94:18080`。如切换到本文的 HTTPS Compose 方案，必须同步把 Android 地址改回 `https://124.220.76.94`并恢复 Release 禁止明文策略。
 - 服务器“强行删除 Docker volume”会删除比赛账号，升级时只能替换容器或镜像，不能删除卷。

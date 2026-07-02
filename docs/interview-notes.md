@@ -485,3 +485,550 @@
 - TLS 终止、ACME HTTP-01/Webroot 和证书自动续期。
 - Uvicorn worker、SQLite、进程内限流之间的关系。
 - build-time 配置与 runtime secret 注入的安全边界。
+
+# Android Release 临时 HTTP 公网接入
+
+## 这个功能我做了什么
+
+我把 Android Release 的唯一服务器地址改为 `http://124.220.76.94:18080`，并同步调整 Gradle 协议校验、Manifest 和 Network Security Config，使用户真机可以直接访问腾讯云 Docker 后端。Release 仍不携带本机、模拟器或局域网回退地址。
+
+## 核心技术点
+
+- Docker 宿主机端口 18080 映射到容器 8000，APK 必须访问前者。
+- Android 9+ 的 cleartext 策略同时受 Manifest 和 Network Security Config 影响。
+- BuildConfig 为 Release 注入唯一公网 URL，避免正式数据回退到开发服务。
+- JWT 只防止 Token 被伪造，不会加密 HTTP 中的密码、Token 或业务内容。
+- 改用高位端口属于服务暴露方式变化，不等于加密或身份校验。
+
+## 面试官可能问什么
+
+1. 为什么只修改 Android 的服务器 URL 还不够？
+2. `usesCleartextTraffic` 和 Network Security Config 有什么关系？
+3. 把 8000 换成 18080 是否可以提高安全性？
+4. 有 JWT 鉴权后为什么仍然需要 HTTPS？
+5. 如何将当前临时 HTTP 方案迁回 HTTPS？
+
+## 参考回答
+
+1. Android Release 原本在 Gradle 配置期拒绝 HTTP，平台网络安全策略也会在运行时拒绝明文，因此 URL、构建校验和 Android 网络策略必须一致。
+2. Manifest 属性是应用级总开关，Network Security Config 可提供更细的明文和信任锚策略。当两者都存在时，必须检查最终合并 Manifest 和打包资源，不能只看某一个源文件。
+3. 不能。高位端口可能减少一些只扫常见端口的噪声，但全端口扫描仍能发现服务，数据也仍是明文。
+4. JWT 的签名用于检测 Token 篡改，但 JWT Payload 通常只是编码而非加密。HTTP 链路上的人仍可直接窃取有效 Token 并重放。
+5. 由 Nginx 或其他入口在 443 终止 TLS，证书 SAN 匹配公网 IP 或域名；然后把 Release URL 改回 HTTPS，并恢复构建期 HTTPS 校验和平台级明文禁止。
+
+## 我必须理解的知识点
+
+- Android Manifest Merger、Build Variant 与 Network Security Config。
+- Docker 宿主机端口与容器端口的映射。
+- HTTP 与 HTTPS 在机密性、完整性和服务器身份校验上的差异。
+- JWT 签名、Base64URL 编码和 TLS 传输加密的职责边界。
+- 安全组、应用端口、反向代理和 TLS 终止的网络分层。
+
+# Android直接语音输入与ASR识别
+
+## 这个功能我做了什么
+
+我在原有“选择PCM/WAV文件识别”的基础上增加了真机直接录音。用户授权麦克风后可以开始录音，点击停止或达到60秒上限时，客户端生成符合后端协议的16kHz、16bit、单声道WAV，并自动进入已有的vivo ASR转写、AI字段抽取和识别确认流程。离开页面会取消未完成录音，原有文件入口仍然保留。
+
+## 核心技术点
+
+- ActivityResultLauncher 在 UI 层请求 RECORD_AUDIO 危险权限。
+- VoiceRecorder 接口隔离麦克风系统能力，PcmVoiceRecorder 是 Android AudioRecord 实现。
+- AppExecutors.networkIO 承担阻塞式音频采集和文件 IO，主线程只接收 AppResult 状态并更新控件。
+- AudioRecord 采集 16kHz、PCM 16bit、单声道数据，RIFF/WAV 头使用小端序写入。
+- AppResult.LOADING、STREAMING、SUCCESS、ERROR/EMPTY 表达准备、录音中、完成和失败状态。
+- 状态锁协调录音线程、停止线程和页面销毁取消请求，避免快速离页后麦克风仍启动。
+
+## 面试官可能问什么
+
+1. 为什么使用 AudioRecord，而不是 MediaRecorder？
+2. 为什么权限请求不能放进 VoiceRecorder？
+3. WAV 文件为什么需要在录音结束后回写头部？
+4. 如何保证录音和文件写入不阻塞主线程？
+5. 用户刚开始录音就退出页面，怎样避免后台继续占用麦克风？
+6. 现在的方案与真正的流式 ASR 有什么区别？
+
+## 参考回答
+
+1. 后端明确要求16kHz、16bit、单声道PCM。AudioRecord能直接得到目标PCM，MediaRecorder通常输出AAC等压缩格式，还需要转码。
+2. RECORD_AUDIO是危险权限，系统权限弹窗必须由Activity等UI层通过ActivityResultLauncher发起。Service只能检查并报告权限状态，不能持有页面引用。
+3. WAV头包含PCM数据长度和RIFF块长度，开始录音时长度未知，因此先预留44字节，结束后根据实际采集字节数回写。
+4. VoiceRecorder把AudioRecord.read和RandomAccessFile写入放进AppExecutors.networkIO；状态回调通过mainThread返回，View只在主线程修改。
+5. 在录音任务提交后台线程前先占用录音状态。页面销毁的cancelRecording即使早于麦克风初始化，也会留下取消标志，录音任务看到后不会启动采集。
+6. 当前是客户端整段录制WAV后一次上传，ASR结果在停止后返回；流式ASR会持续发送音频帧并接收中间文本，延迟更低但连接、重连和增量结果合并更复杂。
+
+## 我必须理解的知识点
+
+- Android运行时权限与ActivityResult API。
+- AudioRecord状态、缓冲区读取和麦克风资源释放。
+- PCM采样率、位深、声道数、字节率和WAV文件结构。
+- 线程安全中的状态占用、停止标志、取消标志和竞态条件。
+- ASR负责语音转文字，LLM字段抽取负责把转写文本变成任务卡，两者职责不同。
+- 批量音频上传和实时流式ASR在协议、延迟及失败恢复上的差异。
+
+# 小V语音提问ASR输入
+
+## 这个功能我做了什么
+
+我把直接语音输入扩展到小V聊天页。用户点击语音后录制 WAV，停止时调用后端纯 ASR 接口，转写文本只回填输入框，不自动发送；用户确认后再进入原有小V流式问答。通知输入页继续复用同一录音状态管理，但保留 ASR 后的任务字段抽取流程。
+
+## 核心技术点
+
+- AsrService 使用异步 AppCallback 签名，RemoteAsrService 通过 AppExecutors.networkIO 上传音频并在主线程回调。
+- VoiceRecordingSession 是页面级状态协调器，统一 active、recording、stopping、cancel 和晚到回调处理。
+- 后端 `/ai/audio/transcribe` 与 `/ai/notice/recognize-audio` 复用同一套有界读取、格式校验和 vivo ASR，仅在 ASR 后处理阶段分流。
+- ContentUriBodyWriter 复用 ContentResolver 文件读取和 MIME 推断，调用方保证在后台线程执行。
+- 小V UI 将聊天流式状态与语音状态合并计算，录音/转写期间禁止发送和清空，录音中只保留“停止”动作。
+- 转写后不自动发送，降低 ASR 误识别直接触发 AI 回答或任务操作的风险。
+
+## 面试官可能问什么
+
+1. 为什么小V语音不能直接复用通知语音识别接口？
+2. 为什么转写成功后不自动发送？
+3. 两个页面如何复用录音而不复制状态机？
+4. ContentResolver 读取 Uri 为什么不能放主线程？
+5. 页面销毁后录音回调晚到会发生什么？
+6. 纯 ASR 接口是否仍受鉴权与限流保护？
+
+## 参考回答
+
+1. 通知接口在 ASR 后会继续调用大模型抽取标题、课程和截止时间，返回结构化 RecognitionResult；小V只需要自然语言文本，所以拆出纯转写端点，并复用底层音频校验和 VivoAsrService。
+2. ASR 可能识别错关键词。自动发送会立即产生聊天请求，甚至让任务操作意图进入二次解析；先回填输入框让用户确认，更符合可控交互和最小副作用原则。
+3. 两个 ViewModel 各自持有 VoiceRecordingSession，但底层 VoiceRecorder 由 ServiceLocator 提供。Session 负责状态转换和晚到回调，页面只消费 AppResult。
+4. ContentResolver 可能发生文件 IO 或跨进程调用，耗时不可控。本实现只在 networkIO 的 HTTP 上传任务中解析 MIME 和读取内容，主线程只更新 LiveData 与控件。
+5. Fragment 销毁时取消仍在进行的录音并移除 LiveData 观察者。录音晚到结果由 Session 丢弃；如果已经进入纯 ASR，回调只会写入不再被页面观察的 LiveData，不会更新已销毁 View，后续还可增加网络请求取消句柄。
+6. 会。端点自身依赖 require_authenticated_user，路由注册时还附加 enforce_ai_request_limit，因此需要 Bearer Token，并受用户级和全局并发限制。
+
+## 我必须理解的知识点
+
+- ASR 转写与 LLM 结构化抽取是两个独立阶段。
+- ActivityResult 权限请求的 UI 层边界。
+- AppResult 状态流与录音状态机。
+- Content Uri、MIME 类型和后台流式文件读取。
+- FastAPI 路由依赖、响应模型、鉴权与限流。
+- 批量转写、流式 ASR 和发送前确认之间的体验与风险权衡。
+
+# Android Debug模拟器公网后端连接修复
+
+## 这个功能我做了什么
+
+我排查并修复了模拟器无法连接比赛公网后端的问题。公网服务和模拟器网络都正常，真正原因是 Android Studio 安装的 Debug APK 没有使用 `XIAOV_BACKEND_URL`，仍只访问本机、模拟器宿主机和旧局域网地址。我让 Debug 主地址与 Release 复用同一公网配置，并把本地地址保留为失败回退。
+
+## 核心技术点
+
+- Android buildType 会生成不同的 BuildConfig，同一个 applicationId 不代表 Debug 与 Release 使用相同服务器。
+- `10.0.2.2` 代表 Android 官方模拟器看到的宿主机，不是公网服务器，也不是模拟器自身。
+- dumpsys 的 `DEBUGGABLE` flag 可以确认当前安装包变体，Logcat 可以确认应用实际请求的 URL。
+- BackendUrlProvider 集中控制候选 URL 与优先级，业务 Service 不散落环境判断。
+- TCP 可达、HTTP 健康检查和业务接口响应是三层不同的连通性证据。
+
+## 面试官可能问什么
+
+1. 为什么 `gradle.properties` 已配置公网地址，Debug APK 仍然不用它？
+2. `127.0.0.1` 和 `10.0.2.2` 在模拟器里分别指向哪里？
+3. 如何证明问题不在云服务器或安全组？
+4. 为什么公网地址要排在本地回退之前？
+5. 如何避免以后再次出现 Debug/Release 地址漂移？
+
+## 参考回答
+
+1. Gradle 属性只是输入，必须显式写进对应 buildType 的 buildConfigField。原配置只在 Release 使用 productionBackendUrl，Debug 三个字段全部是固定开发地址。
+2. 模拟器里的 `127.0.0.1` 是模拟器自己，只有执行 adb reverse 后才可转到宿主机；`10.0.2.2` 是 Android Emulator 提供的宿主机别名。公网服务器必须使用公网 IP 和暴露端口。
+3. 宿主机健康接口返回 200，登录接口返回预期 401；模拟器对公网 IP 的 18080 端口 TCP 连接成功。与此同时 Logcat 明确显示 App 从未请求公网，只在三个开发地址上 ConnectException，因此根因是客户端变体配置。
+4. 比赛时公网服务是预期主链路，先尝试本地地址只会制造失败日志和等待；公网不可用时再回退本机，仍保留开发便利性。
+5. 让 Debug 与 Release 的主地址都从同一 Gradle 属性生成，并增加构建产物检查；进一步可以把环境选择定义成明确的 build flavor 或 Debug 配置项。
+
+## 我必须理解的知识点
+
+- Gradle buildType、BuildConfig 与构建变体。
+- Android Emulator 的回环地址、`10.0.2.2` 和 adb reverse。
+- 客户端 URL 候选顺序与失败回退。
+- TCP、HTTP 与业务鉴权层的故障定位方法。
+- Logcat、dumpsys package 和生成源码检查。
+
+# 主框架底部导航视觉优化
+
+## 这个功能我做了什么
+
+我在不替换现有自定义导航、不修改 Fragment 切换逻辑的前提下，把主框架底栏改成 64dp 的悬浮圆角卡片。四个 TextView id 和 `fragmentContainer` 全部保留，选中项增加浅蓝紫背景，未选中项保持灰色，并继续沿用 MainActivity 对文字、字体和图标 tint 的状态更新。
+
+## 核心技术点
+
+- LinearLayout 的 `layout_weight=1` 保证四个导航项等宽。
+- 64dp 容器减去 padding 和 item margin 后，导航项仍保留约 52dp 点击高度。
+- StateListDrawable 监听 `state_selected` 和 `state_pressed`，无需 Java 手动切背景。
+- MainActivity 的 `TextView.setSelected` 同时驱动 XML 背景 selector，文字色和图标 tint 仍由现有代码控制。
+- Fragment 容器使用 `0dp + layout_weight=1` 占据底栏之外的剩余区域，不发生内容覆盖。
+
+## 面试官可能问什么
+
+1. 为什么没有直接换成 BottomNavigationView？
+2. XML 怎么知道当前哪个导航项被选中？
+3. 如何保证底栏不会遮住 Fragment 内容？
+4. 为什么导航项高度不能只按视觉文字大小设置？
+5. selector 中 selected 和 pressed 状态的顺序为什么重要？
+
+## 参考回答
+
+1. 当前四栏导航和 Fragment 事务已经稳定，需求也明确要求优先保留。继续使用 TextView 可以只做视觉升级，避免引入菜单映射、监听器和状态恢复改造。
+2. MainActivity 原本就会对每个 TextView 调用 `setSelected`。背景引用的 selector 监听 `state_selected`，因此选中背景会自动随状态切换。
+3. 根布局是纵向 LinearLayout，Fragment 使用权重占剩余空间，底栏作为普通末尾子 View 参与测量，不是覆盖在内容上的悬浮层；视觉悬浮感由外边距、圆角和 elevation 实现。
+4. 触控可用性取决于整个 View 的点击区域。文字和图标可以较小，但可点击区域应至少约 48dp，降低误触和点不中的问题。
+5. selector 从上到下匹配。selected 放在 pressed 之前，可以让已选中项按下时保持稳定的选中外观；未选中项按下时才使用临时反馈背景。
+
+## 我必须理解的知识点
+
+- Android View 的 selected、pressed、enabled 等 drawable state。
+- selector 的自上而下匹配规则。
+- LinearLayout 权重测量与点击区域计算。
+- elevation、shape outline、圆角与阴影的关系。
+- 用 XML 状态资源复用既有 Java 状态机，避免重复逻辑。
+
+# 首页今日学习行动台视觉优化
+
+## 这个功能我做了什么
+
+我把原来连续堆叠的首页改造成“今日学习行动台”。顶部 Hero 直接呈现问候、日期、今日提示和通知输入入口；风险建议、必须开始、临期、逾期、关怀和周统计按行动优先级重新组织。页面使用 MaterialCardView 与 MaterialButton，但保留所有 id 和 HomeFragment 的原绑定类型，没有修改业务逻辑。
+
+## 核心技术点
+
+- MaterialCardView 的 cardBackgroundColor、cardCornerRadius、stroke 与 elevation 构成统一卡片层级。
+- MaterialButton 继承 Button，能够兼容 HomeFragment 现有 Button 字段与点击监听。
+- Java 字段声明为 LinearLayout 的显隐容器不能直接替换成 MaterialCardView，因此使用外层兼容容器加内层视觉卡片。
+- 动态列表的 id 和 LinearLayout 类型保持不变，HomeFragment 的 removeAllViews/addView 流程继续有效。
+- LinearLayout 权重让四个统计卡等宽，语义色只用于区分状态，不改变计数数据来源。
+
+## 面试官可能问什么
+
+1. 为什么有些区域不直接把根节点改成 MaterialCardView？
+2. MaterialButton 能否赋值给 android.widget.Button 字段？
+3. 为什么首页先展示行动入口和风险，而不是统计？
+4. 如何在不改 Java 的情况下保证动态列表继续工作？
+5. MaterialCardView 的 stroke 和 elevation 应该如何取舍？
+
+## 参考回答
+
+1. HomeFragment 把 `homeAdviceCard` 和 `homeCareCard` 声明为 LinearLayout。findViewById 返回 MaterialCardView 后赋值会触发 ClassCastException，所以保留带 id 的 LinearLayout 外层，并把 MaterialCardView 放在内部。
+2. 可以。MaterialButton 继承 AppCompatButton，而 AppCompatButton 最终继承 android.widget.Button，因此现有字段和 OnClickListener 不需要修改。
+3. 首页是高频决策页面，用户首先需要知道下一步做什么。统计属于回顾信息，放在行动与风险之后可以降低首屏认知负担。
+4. 保留 `homeMustStartList`、`homeDueSoonList`、`homeOverdueList` 的 LinearLayout 类型和 id。Java 仍然对这些容器清空并添加动态 View，外部换成 MaterialCardView 不影响内部操作。
+5. 普通分区卡使用浅描边和零 elevation，减少连续卡片的厚重感；需要吸引注意的风险卡使用轻 elevation 与状态色描边。层级应该服务信息优先级，而不是所有卡片都加重阴影。
+
+## 我必须理解的知识点
+
+- Android View 继承关系与 findViewById 泛型赋值的运行时类型约束。
+- MaterialCardView、MaterialButton 的主题属性和基础用法。
+- 动态 View 容器与静态 XML 外壳之间的职责边界。
+- 首页信息架构中的行动优先级、风险提示和统计回顾。
+- 保留接口契约进行渐进式 UI 重构的方法。
+
+# 任务列表与学习行动卡视觉优化
+
+## 这个功能我做了什么
+
+我把任务页改成清晰的“页面头部—状态筛选—任务列表”结构，并把原本信息和按钮全部平铺的任务卡重组为核心信息、子任务进度、弱化详情、主操作和危险操作五层。所有任务能力仍然存在，Adapter 只为新 id 和语义化样式做最小适配。
+
+## 核心技术点
+
+- RecyclerView item 使用 MaterialCardView 统一圆角、stroke、elevation 与 ripple。
+- MaterialButton 兼容原 Button 字段，按钮显示条件和 OnClickListener 不需要改业务层。
+- ViewHolder id 必须与 XML 类型一致；子任务容器和澄清文本改名后同步调整 findViewById。
+- RecyclerView 复用时，每个可选区块都在 bind 阶段显式设置 VISIBLE/GONE，避免上一条数据状态残留。
+- 动态 CheckBox 的文字大小、颜色和 padding 使用资源转换为 px，避免裸像素在不同密度下失真。
+- 状态背景与文字颜色使用 warning、primary、success、neutral 语义资源，而不是 Adapter 内硬编码色值。
+
+## 面试官可能问什么
+
+1. 为什么任务卡不把所有复杂信息直接删除？
+2. XML id 改名后如何避免 Adapter 运行时崩溃？
+3. 为什么主操作和删除操作要分成两行？
+4. RecyclerView 为什么必须在 onBindViewHolder 中重复设置显隐？
+5. 为什么这次没有顺便改成 ListAdapter + DiffUtil？
+6. MaterialButton 的高度和视觉背景高度为什么可能不同？
+
+## 参考回答
+
+1. 材料、置信度、澄清和证据仍有业务价值，需求也要求保留。通过浅色信息区和较小文字降低权重，比删除数据更安全。
+2. 先核对 TaskViewHolder 的字段类型，再让 XML 提供对应类型的新 id，并同步修改 findViewById。构建能检查资源存在性，类型兼容还需要代码审查与运行验证。
+3. 主操作是用户当前最可能执行的动作，需要大点击区域；取消和删除频率低且风险高，放到次要行能降低视觉竞争和误触。
+4. ViewHolder 会复用。如果某个区块只在有数据时设为 VISIBLE，却没有在无数据时设为 GONE，上一条任务的内容可能残留到下一条。
+5. DiffUtil 会改变列表更新机制，属于性能与数据刷新策略调整。视觉迁移阶段保持 notifyDataSetChanged，可以缩小回归范围，后续再单独引入和测试。
+6. MaterialButton 样式可能包含视觉 inset。当前以 View 的 40/48dp 高度保证触控区域，不依赖库未公开的 inset 属性；真正视觉高度由 Material 样式内部处理。
+
+## 我必须理解的知识点
+
+- RecyclerView ViewHolder 复用与完整绑定原则。
+- MaterialCardView 和 MaterialButton 的主题与属性边界。
+- Android dp、sp、px 转换及动态 View 样式资源化。
+- View id、Java 字段类型和运行时类型转换关系。
+- 信息层级、主次操作与危险操作的交互设计。
+- 视觉重构和数据刷新机制重构应分阶段实施。
+
+# Android 全页面渐进式 Material UI 整改
+
+## 这个功能我做了什么
+
+我按用户主流程依次完成通知输入、识别确认、小V问答、登录和个人中心的 Material 化，并在最后统一收口首页动态任务行、任务筛选、聊天气泡、系统栏、自动填充与无障碍触控问题。整个过程保留原 id、Fragment 切换、ViewModel 与 Repository 调用，没有改数据层或任务状态机。
+
+## 核心技术点
+
+- MaterialButton、TextInputEditText 与 MaterialCheckBox 都是原生 Button、EditText、CheckBox 的兼容子类，可在不改字段类型的情况下渐进替换。
+- Java 字段声明为 LinearLayout 时不能直接把 XML 根节点改为 MaterialCardView，需要保留类型契约或同步做最小字段改造。
+- 动态 View 应优先 inflate 独立 XML，而不是在 Java 中重复 new View、写裸 dp/sp 和 GradientDrawable。
+- RecyclerView 根卡只有真实点击行为时才应该 clickable；ripple 不是装饰，而是对可执行动作的承诺。
+- 聊天气泡宽度应同时考虑屏幕比例和大屏上限，避免手机过宽、平板无限拉长。
+- 48dp 要落实到实际可点击子 View 的边界，不能只看外层容器高度。
+- targetSdk 较高时要检查系统栏 Insets、Autofill、兼容 drawable API 和 RTL/大字体表现。
+
+## 面试官可能问什么
+
+1. 如何在不大改 Java 的情况下把旧 XML 页面升级到 Material Components？
+2. 为什么首页动态任务行要从 Java 迁移到 XML？
+3. 为什么删除任务卡根节点的 ripple，而不是保留“更好看”的反馈？
+4. 聊天气泡为什么用屏宽比例再叠加最大宽度？
+5. 如何判断 48dp 触控目标是否真的满足？
+6. 为什么 UI 改造要按页面流程拆阶段，并在每阶段构建？
+
+## 参考回答
+
+1. 先核对 Java 字段类型和 findViewById id，再选择兼容子类替换；不能兼容的容器保持外层原类型，Material 视觉放到内层。这样能把回归范围限制在布局和样式。
+2. Java 动态样式容易出现裸像素、裸色值和页面间不一致。独立 XML 能复用全局资源、接受 lint 检查，也便于 Preview、主题和大字体调整。
+3. ripple 会向用户表达“点击这里会发生动作”。任务卡只有内部按钮有监听，整卡可点却无响应会降低信任，因此应移除，直到真正有详情页再恢复。
+4. 只写固定 dp 在不同手机上比例不稳定，只写百分比又会让平板文本行过长。取 `min(屏宽 × 76%, 520dp)` 可以同时控制手机可读性和大屏行长。
+5. 要看注册 OnClickListener 的那个 View 自身测量尺寸。外层 48dp、内层只有 40dp 时，如果监听在内层，实际目标仍只有 40dp。
+6. 每阶段保留稳定业务契约并执行构建，可以快速定位资源链接、类型兼容和 id 丢失问题；最后再做跨页面 lint 与一致性收尾，排错成本更低。
+
+## 我必须理解的知识点
+
+- Android View 继承关系、findViewById 泛型与运行时类型安全。
+- Material Components 主题、组件样式和资源链接约束。
+- 动态布局 inflate、RecyclerView 交互语义与 ripple 状态。
+- dp/sp/px、响应式宽度、触控目标和大字体适配。
+- WindowInsets、Autofill、AppCompat drawable API 与 lint 的作用边界。
+- 渐进式 UI 重构中的业务契约保护和分阶段验证策略。
+
+# Android 15 Edge-to-edge 与大字体适配
+
+## 这个功能我做了什么
+
+我补齐了主页面和登录页的系统栏、刘海与软键盘安全区，并把任务页、任务卡和首页统计中容易被窄屏或大字体挤压的横向布局改为稳定的纵向或 2×2 结构。所有业务 id 和点击流程保持不变。
+
+## 核心技术点
+
+- `WindowCompat.setDecorFitsSystemWindows(window, false)` 显式启用 edge-to-edge。
+- `WindowInsetsCompat.Type.systemBars() | displayCutout() | ime()` 获取各方向最大安全区。
+- 保存初始 padding，再叠加 Insets，防止多次分发导致 padding 累加。
+- `adjustResize` 配合 IME Insets 保证输入框和底部操作不被键盘覆盖。
+- 48dp 应用于真正带点击监听的取消、删除按钮，而不只是外层容器。
+- 大字体适配优先改变信息排列，不通过缩小字号或截断关键时间解决。
+
+## 面试官可能问什么
+
+1. targetSdk 35 为什么不能只依赖 fitsSystemWindows？
+2. 为什么 Insets 要记录初始 padding？
+3. systemBars、displayCutout 和 ime 为什么要同时处理？
+4. 大字体下按钮放不下，为什么不直接缩小字号？
+5. WindowInsetsUtil 会不会造成 Activity 内存泄漏？
+
+## 参考回答
+
+1. Android 15 对高 target 应用强制 edge-to-edge，旧属性的消费位置和不同系统版本表现不够统一；显式监听 Insets 更可控。
+2. Insets 可能因旋转、键盘、导航模式变化反复分发。如果在当前 padding 上继续相加，间距会越来越大，因此必须基于初始值重算。
+3. systemBars 解决状态栏和导航栏，displayCutout 覆盖横屏刘海等额外区域，ime 解决软键盘；只处理其中一个仍可能遮挡。
+4. 缩小字号会破坏无障碍和层级。把横向按钮改为纵向全宽，可以保留可读性、完整文案和足够触控面积。
+5. 不会。工具类没有静态保存 Activity 或 View，只在调用时把监听器设置到根 View；View 生命周期随 Activity 结束。
+
+## 我必须理解的知识点
+
+- Decor fits system windows 与 edge-to-edge 的关系。
+- WindowInsetsCompat 类型、分发和幂等 padding 计算。
+- IME resize、输入焦点与底部操作区域。
+- 字体缩放、窄屏响应式布局和触控目标。
+- 静态工具类的 Context/View 引用安全边界。
+
+# 个人中心信息降噪
+
+## 这个功能我做了什么
+
+我从“我的”页面移除了面向开发者的项目版本、Demo 说明和系统能力长文本，并同步取消 Fragment 的 View 绑定、LiveData 观察与加载调用。
+
+## 核心技术点
+
+- 删除 XML View 后必须同步清理 findViewById，否则会出现空指针。
+- 使用 observeForever 时必须成对移除 Observer；本次直接删除整条观察链。
+- UI 移除不必扩大为 ViewModel 重构，保持变更边界可降低回归风险。
+
+## 面试官可能问什么
+
+1. 为什么不能只把项目信息卡设置为 GONE？
+2. 删除 XML 后 Java 层需要同步检查哪些内容？
+3. 为什么暂时保留 MineViewModel 的系统信息方法？
+
+## 参考回答
+
+1. 永久不展示的功能使用 GONE 仍会保留无用布局、绑定和数据加载；完整移除更清晰。
+2. 需要检查字段、findViewById、Observer 注册与注销、数据加载调用和仅供该 View 使用的字符串资源。
+3. 当前目标是 UI 信息降噪。ViewModel 方法可能仍有未来调试用途，单独重构应在确认无其他调用后另做，避免扩大本次回归面。
+
+## 我必须理解的知识点
+
+- XML id 与 Fragment View 绑定契约。
+- LiveData observeForever 的生命周期管理。
+- UI 删除与业务层重构的边界控制。
+
+# Android 核心界面体验专项优化
+
+## 这个功能我做了什么
+
+我将任务卡改为“核心摘要 + 可折叠详情 + 更多操作”，将底栏迁移到 Material `BottomNavigationView`，为任务和小V页增加轻量骨架屏与可行动空状态，并在个人中心接入真实学习统计、提醒权限状态、JSON 导出和学习数据清除。
+
+## 核心技术点
+
+- RecyclerView 折叠状态由 `Set<Long>` 按 taskId 保存，避免 ViewHolder 复用导致展开错乱。
+- `AutoTransition` 只作用于当前卡片，不改任务数据；低频危险操作通过 `PopupMenu` 承载。
+- BottomNavigationView 的 menu item id 直接复用旧 `navHome/navTask/navAskV/navMine`，保留导航契约和状态恢复。
+- 骨架屏使用原生 `ObjectAnimator` 脉冲 alpha，在 Fragment 离屏时取消，不引入 shimmer 依赖。
+- 学习统计是纯计算类，Repository 只负责异步取数，因此可直接单测完成率和连续天数边界。
+- 导出拆为 `diskIO` 数据库快照和 `networkIO` ContentResolver 写入；清除使用 SQLite 事务，事务成功后才从后台撤销 Alarm。
+- 外部提醒取消失败时仍返回 `SUCCESS(ClearLearningDataResult)`，与“数据已经删除”的真实状态一致。
+
+## 面试官可能问什么
+
+1. RecyclerView 卡片的展开状态为什么不存在 ViewHolder 里？
+2. 为什么从自定义 TextView 底栏迁移到 BottomNavigationView？
+3. 为什么骨架屏不使用第三方 shimmer？
+4. 连续学习天数怎样定义和测试？
+5. 导出和清除为什么不能直接在 Fragment 做？
+6. 清除数据后 Alarm 取消失败，为什么不返回 ERROR？
+
+## 参考回答
+
+1. ViewHolder 会被复用，它不是稳定的任务身份。用 taskId 维护展开集合，每次 bind 根据 id 恢复，滚动后不会串状态。
+2. 官方控件内置菜单语义、可访问性、选中管理与 Material 样式。复用原 id 后，Fragment 映射和外部跳转无需改变。
+3. Demo 只需要表达“内容结构正在加载”。原生 alpha 呼吸动画足够，包体更小、生命周期也容易控制。
+4. 当天有完成任务或有效专注会话就记为活跃；若今天未活跃则允许从昨天起算，逐日向前检查。单测固定时区和时间戳，避免时区波动。
+5. Fragment 只负责文档 URI 和用户确认；数据库读写、文件 IO 和 Alarm 撤销属于 Repository 业务编排，必须离开主线程且可统一报告失败。
+6. SQLite 事务已成功，UI 必须刷新为空数据。把 Alarm 撤销失败编码在复合结果中另行提示，不能用 ERROR 伪装数据库回滚。
+
+## 我必须理解的知识点
+
+- RecyclerView 复用、稳定身份和 UI 状态恢复。
+- BottomNavigationView 的 menu id、selected/reselected 回调和无障碍语义。
+- Animator 生命周期、Fragment 离屏清理和加载态渐进增强。
+- Calendar 日边界、时区与可重复单元测试。
+- SQLite 事务安全模板、ContentResolver 文档 IO 和 Executor 线程分工。
+- 数据库 + 系统服务两段式操作的复合结果语义。
+
+# 任务操作助手提示词增强
+
+## 这个功能我做了什么
+
+我在不改变现有 vivo `<APIs>` 协议和 Android 执行流程的前提下，重写了任务操作助手的系统提示词。新提示词会区分状态变更、普通问答、否定/假设表达、模糊指代和复合操作，并用 Few-shot 固化关键边界。
+
+## 核心技术点
+
+- 工具调用作为“待确认操作提案”，模型永远不直接写数据库。
+- 在没有对话历史和任务快照时，对代词和序数指代采用保守拒绝，避免幻觉任务。
+- `target_task` 只允许从当前原文抽取，禁止代词、空值和自行扩写。
+- 复合指令不做部分执行，而是请用户拆分确认，尤其防止静默执行删除。
+- Few-shot 主要约束语义边界，不只是约束 XML 格式。
+
+## 面试官可能问什么
+
+1. 为什么不让模型直接解析“它”或“最后一个”？
+2. Few-shot 在这里主要解决格式问题还是语义问题？
+3. 为什么“删除英语作业然后新建一个”不能只执行删除？
+4. 提示词能否彻底解决多任务匹配问题？
+5. 为什么工具调用后仍要 Android 二次确认？
+
+## 参考回答
+
+1. 指代消解必须有可信上下文。当前解析接口只有单轮消息，强行解析只能依靠猜测，对状态变更和删除这类操作不安全。
+2. 原生结构化输出可以解决语法稳定性，但“难不难”和“做完了”的区分仍是语义问题。因此 Few-shot 主要用来固化决策边界。
+3. 这是一个复合意图，而当前只支持操作已有任务。静默忽略“新建”会改变用户语义，而且会先执行破坏性删除，因此必须先澄清。
+4. 不能。提示词看不到 SQLite 中的真实候选任务。彻底解决需要传入稳定任务 ID 和候选列表，匹配多条时由 UI 让用户选择。
+5. 模型输出是概率性的操作提案，不是授权。客户端展示真实任务后再确认，可以在真正写数据库前阻断误判。
+
+## 我必须理解的知识点
+
+- 结构化输出稳定性与语义决策准确性的区别。
+- 否定、假设、疑问、引用和状态变更意图的分类。
+- 指代消解对对话上下文和真实任务快照的依赖。
+- 破坏性操作不做部分执行、必须二次确认的原因。
+- 提示词能力边界与稳定任务 ID 消歧架构。
+
+# 任务操作解析协议收口
+
+## 这个功能我做了什么
+
+我让任务操作提示词和解析器使用同一套严格协议：工具调用只有 `<APIs>` 信封，确认文案由服务端确定性生成，信封外有任何自然语言则整体拒绝。同时移除了已无生成方使用的 legacy JSON fallback，并注明单轮解析是当前的有意保守设计。
+
+## 核心技术点
+
+- 提示词约束必须与解析器验证逻辑一致，不能只依赖模型遵守。
+- `re.fullmatch` 要求整个输出都是工具信封，避免用 `re.search` 时静默丢弃前后文本。
+- 用户可见确认文案保持确定性，不使用模型自由生成文本驱动高风险操作。
+- 兼容路径只应在明确迁移窗口中存在；无生成方使用后应移除。
+- 指代消解不能只加几条提示词，它需要请求同时携带可信的对话上下文和任务快照。
+
+## 面试官可能问什么
+
+1. 为什么不让模型在 Function Call 后面同时输出一句确认话术？
+2. `re.search` 和 `re.fullmatch` 在这个场景的安全语义有什么不同？
+3. 为什么移除 legacy JSON fallback？
+4. 硬编码确认文案是否一定是坏设计？
+5. 为什么当前不支持“把它完成”？
+
+## 参考回答
+
+1. 结构化调用和自然语言如果同时输出，两者可能在操作、目标和完成状态上互相矛盾。本项目让模型只提出结构化操作，由确定性代码生成确认语义。
+2. `search` 只要在文本任意位置找到信封就会接受，前后文本会被静默丢弃；`fullmatch` 要求整个输出都符合协议，偏离时安全失败。
+3. 当前提示词只生成 `<APIs>`，旧 JSON 路径已经没有正常调用方。保留宽松 JSON 抽取会增加普通回答被误判为操作的可能。
+4. 高风险确认文案需要稳定、可测试和可本地化，确定性生成比模型自由文本更合适。当前先集中为服务端常量，后续应随稳定任务 ID 改造一起迁入 Android `strings.xml`。
+5. 当前操作解析只收到一条用户消息，没有历史对话和真实任务列表。没有可信上下文时解析“它”只能依靠猜测，因此保守拒绝。
+
+## 我必须理解的知识点
+
+- 提示词协议与代码约束的一致性。
+- 完整匹配、宽松搜索与 fail-closed 解析策略。
+- 确定性 UI 文案和模型自由文本的责任边界。
+- 协议兼容窗口、旧格式下线和回归测试。
+- 单轮意图识别与多轮指代消解所需上下文的差异。
+
+# 后端 Docker AMD64 部署包打包
+
+## 这个功能我做了什么
+
+我将当前 FastAPI 后端构建为 `linux/amd64` 的 `xiaov-backend:20260702` 镜像，在 ARM64 Mac 上完成生产模式运行验证，再导出为可直接上传腾讯云并执行 `docker load` 的 tar 包。
+
+## 核心技术点
+
+- Buildx 使用 `--platform linux/amd64` 解决 ARM64 开发机与 x86_64 服务器的架构差异。
+- Dockerfile 以固定 digest 的 Python slim 镜像为基础，减少基础镜像漂移。
+- 镜像默认使用 UID/GID 10001 非 root 用户，不把运行权限默认扩大为 root。
+- `docker save/load` 传输完整镜像和标签，SHA-256 用于发现传输损坏或文件不一致。
+- 镜像是代码快照，命名卷是持久数据；更换容器时不应删除账号数据卷。
+
+## 面试官可能问什么
+
+1. 为什么 Mac 上不直接执行默认 `docker build`？
+2. 为什么选择在本地构建，而不是在 2GB 服务器上构建？
+3. `docker save` 和复制项目源码到服务器有什么区别？
+4. 为什么替换容器不会丢账号？
+5. 如何确认导出的镜像适配服务器？
+
+## 参考回答
+
+1. 当前 Mac 是 ARM64，腾讯云是 AMD64。默认构建可能产生 `linux/arm64` 镜像，在 x86_64 服务器上无法原生运行，因此要明确指定目标平台。
+2. 服务器只有约 2GB 内存且没有 Swap，依赖安装和 layer 压缩会产生额外峰值。本地构建后上传，服务器只做加载和运行，更稳定。
+3. `docker save` 包含已安装的 Python 依赖、代码、启动命令和 OCI 镜像元数据，服务器 `docker load` 后可直接运行；复制源码还需服务器重新构建环境。
+4. 账号 SQLite 数据挂载在独立命名卷 `xiaov-backend-data`，容器只是可替换的运行实例。只要新容器继续挂载同一卷，替换容器不会删除数据。
+5. 同时检查镜像元数据中的 `Architecture=amd64`，以生产环境变量启动容器，验证健康接口和非 root 运行，最后对导出文件计算 SHA-256。
+
+## 我必须理解的知识点
+
+- OCI 镜像的 OS/架构元数据与跨架构构建。
+- Dockerfile layer、BuildKit 缓存、镜像标签和 digest。
+- `docker save/load` 与镜像仓库 `push/pull` 的差异。
+- 容器可写层与命名卷的生命周期。
+- 非 root 容器、健康检查和可重复发布。

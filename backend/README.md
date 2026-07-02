@@ -81,30 +81,19 @@ Authorization: Bearer <access_token>
 
 限流状态只存在当前 Python 进程，服务重启后清空。该设计用于约 20 人、单容器、单 Uvicorn worker 的比赛部署；如果启动多个 worker，每个 worker 都会拥有独立计数，届时应改用 Redis 等共享限流存储。
 
-## 仅使用服务器 IP 的 HTTPS
+## 比赛临时 HTTP 服务器
 
-Android 已按构建类型隔离网络策略：Debug 允许本机、模拟器和局域网 HTTP；Release 仅接受 HTTPS，且不再尝试任何开发地址。当前生产地址已配置为腾讯云标准 443 端口：
+Android 已按构建类型隔离请求地址：Debug 保留本机、模拟器和局域网地址；Release 只使用一个公网服务器地址，不再尝试开发回退地址。当前比赛临时地址为：
 
 ```bash
 cd Android
 ./gradlew assembleRelease
 ```
 
-生成的 Release 使用 `https://124.220.76.94`。如需临时覆盖，仍可传入
-`-PXIAOV_BACKEND_URL=https://其他地址`，非 HTTPS 地址会在 Gradle 配置阶段被拒绝。
+生成的 Release 使用 `http://124.220.76.94:18080`。如需临时覆盖，可传入
+`-PXIAOV_BACKEND_URL=http://其他地址:端口`。服务器将宿主机 18080 映射到容器 8000，腾讯云安全组只需公开固定的 18080。
 
-服务器证书必须满足以下条件：
-
-1. 证书 `subjectAltName` 中包含 `IP:124.220.76.94`；只填写 Common Name 不够。
-2. 证书链被 Android 系统信任。当前 Release Network Security Config 只信任系统 CA。
-3. 私钥只放服务器，禁止提交 Git、复制进 APK 或写入 Docker 镜像。
-
-生产环境由 Nginx 在 443 终止 TLS，再通过 Docker 内部网络代理到单 worker Uvicorn 8000；
-8000 不映射到宿主机。完整镜像构建、服务器配置、IP 证书申请和续期步骤见
-[`deploy/README.md`](../deploy/README.md)。
-
-项目使用公网可信 IP 证书，不把自签名证书、CA 或私钥内置到 APK。不得通过关闭证书校验或
-信任所有证书来绕过 TLS 错误。
+> 风险说明：HTTP 不提供传输加密或服务器身份校验，更换高位端口也不能防止窃听和篡改。该方案只用于当前比赛临时演示；切换到 HTTPS 时，恢复 Release 禁止明文的 Network Security Config，并按 [`deploy/README.md`](../deploy/README.md) 配置 IP 证书。
 
 ## vivo 大模型配置
 
@@ -213,10 +202,15 @@ ASR 按当前登录账号生成稳定、不可逆的 32 位 `user_id`，AppKey �
 不会进入 APK。服务器或 Docker 容器必须允许出站访问
 `api-ai.vivo.com.cn:443`。
 
-上传接口是：
+上传接口分为两类：
 
 ```text
+# 通知语音：ASR 后继续抽取任务字段
 POST /api/v1/ai/notice/recognize-audio
+
+# 小V语音提问：只返回转写文本，不做任务字段抽取
+POST /api/v1/ai/audio/transcribe
+
 Authorization: Bearer <access_token>
 Content-Type: audio/wav（也支持 audio/pcm）
 ```
@@ -229,10 +223,10 @@ Content-Type: audio/wav（也支持 audio/pcm）
 ffmpeg -i input.m4a -ac 1 -ar 16000 -sample_fmt s16 output.wav
 ```
 
-当前 Android 交互是“选择 PCM/WAV 文件后识别”，并非边录音边显示中间结果。
-后端会按实时速率把已上传音频分帧发送给 vivo，然后把最终转写继续交给任务字段抽取。
-如果后续需要真正的麦克风实时字幕，还要单独增加 `RECORD_AUDIO` 运行时权限、
-`AudioRecord` 采集和客户端中间结果状态管理。
+当前 Android 已支持通过 `AudioRecord` 直接录制 16kHz 单声道 WAV。输入通知页会把
+最终转写继续交给任务字段抽取；小V页只把转写文本回填输入框，由用户确认后发送。
+两者都是停止录音后整段上传，并非边说边显示中间字幕；如需实时字幕，还要扩展客户端
+与后端的流式音频会话和增量文本合并。
 
 ## Docker 生产部署
 
