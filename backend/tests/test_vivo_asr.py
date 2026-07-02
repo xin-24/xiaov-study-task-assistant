@@ -179,6 +179,33 @@ def test_audio_endpoint_normalizes_wav_and_uses_authenticated_user(monkeypatch) 
     assert captured == {"pcm_audio": pcm_audio, "user_id": 1}
 
 
+def test_transcribe_endpoint_returns_text_without_notice_extraction(monkeypatch) -> None:
+    captured: dict = {}
+
+    async def fake_transcribe(self, pcm_audio: bytes, application_user_id: int) -> str:
+        captured["pcm_audio"] = pcm_audio
+        captured["user_id"] = application_user_id
+        return "  帮我看看今天还有哪些任务。  "
+
+    async def fail_if_notice_recognition_runs(self, raw_text: str, source_type: str):
+        raise AssertionError("Pure ASR endpoint must not extract notice fields")
+
+    monkeypatch.setattr(VivoAsrService, "transcribe", fake_transcribe)
+    monkeypatch.setattr(NoticeRecognitionService, "recognize", fail_if_notice_recognition_runs)
+    client = TestClient(app)
+    pcm_audio = b"\x01\x00" * 640
+
+    response = client.post(
+        "/api/v1/ai/audio/transcribe",
+        content=_build_wav(pcm_audio),
+        headers={"Content-Type": "audio/wav"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"text": "帮我看看今天还有哪些任务。"}
+    assert captured == {"pcm_audio": pcm_audio, "user_id": 1}
+
+
 def test_audio_endpoint_rejects_unsupported_compressed_audio() -> None:
     client = TestClient(app)
 

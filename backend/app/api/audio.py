@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from app.api.dependencies import AuthenticatedUser, require_authenticated_user
+from app.schemas.audio import AudioTranscriptionResponse
 from app.schemas.notice import NoticeRecognitionResponse
 from app.services.audio_pcm import (
     AudioTooLongError,
@@ -13,6 +14,7 @@ from app.services.vivo_asr import VivoAsrConfigError, VivoAsrRequestError, VivoA
 from app.services.vivo_llm import VivoLlmConfigError, VivoLlmRequestError
 
 router = APIRouter(prefix="/ai/notice", tags=["ai"])
+asr_router = APIRouter(prefix="/ai/audio", tags=["ai"])
 MAX_AUDIO_UPLOAD_BYTES = 2 * 1024 * 1024
 
 
@@ -22,6 +24,21 @@ async def recognize_notice_audio(
         user: AuthenticatedUser = Depends(require_authenticated_user),
 ) -> NoticeRecognitionResponse:
     """Upload PCM/WAV, transcribe it through vivo ASR, then extract task fields."""
+    raw_text = await _transcribe_request(request, user.id)
+    return await _recognize_transcript(raw_text)
+
+
+@asr_router.post("/transcribe", response_model=AudioTranscriptionResponse)
+async def transcribe_audio(
+        request: Request,
+        user: AuthenticatedUser = Depends(require_authenticated_user),
+) -> AudioTranscriptionResponse:
+    """Upload PCM/WAV and return the transcript without task-field extraction."""
+    raw_text = await _transcribe_request(request, user.id)
+    return AudioTranscriptionResponse(text=raw_text)
+
+
+async def _transcribe_request(request: Request, application_user_id: int) -> str:
     content_type = request.headers.get("content-type", "")
     audio_bytes = await _read_limited_audio(request)
     try:
@@ -43,7 +60,7 @@ async def recognize_notice_audio(
         ) from error
 
     try:
-        raw_text = await VivoAsrService().transcribe(pcm_audio, user.id)
+        raw_text = await VivoAsrService().transcribe(pcm_audio, application_user_id)
     except VivoAsrConfigError as error:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -54,7 +71,7 @@ async def recognize_notice_audio(
 
     if not raw_text.strip():
         raise HTTPException(status_code=422, detail="语音转写结果为空，请重新录制")
-    return await _recognize_transcript(raw_text)
+    return raw_text.strip()
 
 
 async def _read_limited_audio(request: Request) -> bytes:
