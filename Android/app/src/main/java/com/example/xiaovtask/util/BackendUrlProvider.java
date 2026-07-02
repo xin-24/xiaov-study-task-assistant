@@ -10,8 +10,8 @@ import java.util.List;
 public class BackendUrlProvider {
     public List<String> buildUrls(String path) {
         List<String> urls = new ArrayList<>();
-        addUrl(urls, BuildConfig.BACKEND_REVERSE_BASE_URL, path);
         addUrl(urls, BuildConfig.BACKEND_BASE_URL, path);
+        addUrl(urls, BuildConfig.BACKEND_REVERSE_BASE_URL, path);
         addUrl(urls, BuildConfig.BACKEND_LAN_BASE_URL, path);
         return urls;
     }
