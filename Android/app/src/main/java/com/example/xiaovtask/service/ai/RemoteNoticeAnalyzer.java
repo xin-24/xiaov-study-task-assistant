@@ -3,7 +3,6 @@ package com.example.xiaovtask.service.ai;
 import android.content.Context;
 import android.net.Uri;
 import android.util.Log;
-import android.webkit.MimeTypeMap;
 
 import com.example.xiaovtask.common.AppCallback;
 import com.example.xiaovtask.common.AppResult;
@@ -12,12 +11,12 @@ import com.example.xiaovtask.model.RecognitionResult;
 import com.example.xiaovtask.service.auth.AuthHeaderProvider;
 import com.example.xiaovtask.util.AppExecutors;
 import com.example.xiaovtask.util.BackendUrlProvider;
+import com.example.xiaovtask.util.ContentUriBodyWriter;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
-import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -39,9 +38,9 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
     private static final int ASR_READ_TIMEOUT_MS = 150_000;
 
     private final AppExecutors appExecutors;
-    private final Context appContext;
     private final BackendUrlProvider backendUrlProvider;
     private final AuthHeaderProvider authHeaderProvider;
+    private final ContentUriBodyWriter contentUriBodyWriter;
     private final List<String> recognizeTextUrls;
     private final List<String> recognizeImageUrls;
     private final List<String> recognizeAudioUrls;
@@ -59,9 +58,9 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
             AuthHeaderProvider authHeaderProvider
     ) {
         this.appExecutors = appExecutors;
-        this.appContext = context.getApplicationContext();
         this.backendUrlProvider = backendUrlProvider;
         this.authHeaderProvider = authHeaderProvider;
+        this.contentUriBodyWriter = new ContentUriBodyWriter(context);
         this.recognizeTextUrls = buildRecognizeUrls(AppConstants.NOTICE_RECOGNIZE_PATH);
         this.recognizeImageUrls = buildRecognizeUrls(AppConstants.NOTICE_RECOGNIZE_IMAGE_PATH);
         this.recognizeAudioUrls = buildRecognizeUrls(AppConstants.NOTICE_RECOGNIZE_AUDIO_PATH);
@@ -197,7 +196,10 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
             connection.setReadTimeout(READ_TIMEOUT_MS);
             connection.setDoOutput(true);
             connection.setChunkedStreamingMode(0);
-            connection.setRequestProperty("Content-Type", resolveImageContentType(imageUri));
+            connection.setRequestProperty(
+                    "Content-Type",
+                    contentUriBodyWriter.resolveContentType(imageUri, "image/", "image/jpeg")
+            );
             connection.setRequestProperty("Accept", "application/json");
             authHeaderProvider.applyTo(connection);
 
@@ -236,7 +238,10 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
             connection.setReadTimeout(ASR_READ_TIMEOUT_MS);
             connection.setDoOutput(true);
             connection.setChunkedStreamingMode(0);
-            connection.setRequestProperty("Content-Type", resolveAudioContentType(audioUri));
+            connection.setRequestProperty(
+                    "Content-Type",
+                    contentUriBodyWriter.resolveContentType(audioUri, "audio/", "audio/wav")
+            );
             connection.setRequestProperty("Accept", "application/json");
             authHeaderProvider.applyTo(connection);
 
@@ -259,21 +264,6 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
                 connection.disconnect();
             }
         }
-    }
-
-    private String resolveAudioContentType(Uri audioUri) {
-        String contentType = appContext.getContentResolver().getType(audioUri);
-        if (contentType != null && contentType.startsWith("audio/")) {
-            return contentType;
-        }
-        String extension = MimeTypeMap.getFileExtensionFromUrl(audioUri.toString());
-        if (extension != null && !extension.isEmpty()) {
-            String guessedType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension.toLowerCase());
-            if (guessedType != null && guessedType.startsWith("audio/")) {
-                return guessedType;
-            }
-        }
-        return "audio/wav";
     }
 
     private List<String> buildRecognizeUrls(String path) {
@@ -409,34 +399,9 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
     }
 
     private void writeBinaryBody(HttpURLConnection connection, Uri contentUri) throws Exception {
-        try (
-                InputStream inputStream = appContext.getContentResolver().openInputStream(contentUri);
-                OutputStream outputStream = connection.getOutputStream()
-        ) {
-            if (inputStream == null) {
-                throw new IOException("无法读取选择的文件");
-            }
-            byte[] buffer = new byte[8192];
-            int bytesRead;
-            while ((bytesRead = inputStream.read(buffer)) != -1) {
-                outputStream.write(buffer, 0, bytesRead);
-            }
+        try (OutputStream outputStream = connection.getOutputStream()) {
+            contentUriBodyWriter.writeTo(contentUri, outputStream);
         }
-    }
-
-    private String resolveImageContentType(Uri imageUri) {
-        String contentType = appContext.getContentResolver().getType(imageUri);
-        if (contentType != null && contentType.startsWith("image/")) {
-            return contentType;
-        }
-        String extension = MimeTypeMap.getFileExtensionFromUrl(imageUri.toString());
-        if (extension != null && !extension.isEmpty()) {
-            String guessedType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension.toLowerCase());
-            if (guessedType != null && guessedType.startsWith("image/")) {
-                return guessedType;
-            }
-        }
-        return "image/jpeg";
     }
 
     private String readBody(InputStream inputStream) throws Exception {

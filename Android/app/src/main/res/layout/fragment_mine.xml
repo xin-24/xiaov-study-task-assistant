@@ -1,277 +1,561 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/background"
+    android:background="@color/color_background"
+    android:clipToPadding="false"
     android:fillViewport="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingStart="16dp"
-        android:paddingTop="22dp"
-        android:paddingEnd="16dp"
-        android:paddingBottom="20dp">
+        android:paddingStart="@dimen/page_horizontal_margin"
+        android:paddingTop="@dimen/page_top_padding"
+        android:paddingEnd="@dimen/page_horizontal_margin"
+        android:paddingBottom="@dimen/page_bottom_padding">
 
         <TextView
+            style="@style/TextAppearance.XiaoV.PageTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/page_mine_title"
-            android:textColor="@color/text_primary"
-            android:textSize="24sp"
-            android:textStyle="bold" />
+            android:text="@string/page_mine_title" />
 
-        <!-- 个人档案卡片 -->
-        <LinearLayout
+        <TextView
+            style="@style/TextAppearance.XiaoV.BodySecondary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:background="@drawable/bg_card"
-            android:elevation="2dp"
-            android:orientation="vertical"
-            android:padding="16dp">
+            android:layout_marginTop="@dimen/spacing_6"
+            android:text="@string/mine_page_description" />
+
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/spacing_20"
+            app:cardBackgroundColor="@color/color_surface"
+            app:cardCornerRadius="@dimen/radius_large"
+            app:cardElevation="@dimen/elevation_card"
+            app:strokeColor="@color/color_card_border"
+            app:strokeWidth="@dimen/stroke_width">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/mine_profile_card_title"
-                    android:textColor="@color/text_primary"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/profileEditBtn"
-                    android:layout_width="wrap_content"
-                    android:layout_height="28dp"
-                    android:background="@drawable/bg_chip_blue"
-                    android:gravity="center"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:text="@string/mine_profile_edit"
-                    android:textColor="@color/primary"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <!-- 头像 + 名字行 -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/profileAvatar"
-                    android:layout_width="52dp"
-                    android:layout_height="52dp"
-                    android:background="@drawable/bg_avatar"
-                    android:gravity="center"
-                    android:text="?"
-                    android:textColor="@color/primary"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
+                android:orientation="vertical"
+                android:padding="@dimen/card_content_padding">
 
                 <LinearLayout
-                    android:layout_width="0dp"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="14dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
                     <TextView
-                        android:id="@+id/profileName"
-                        android:layout_width="wrap_content"
+                        style="@style/TextAppearance.XiaoV.SectionTitle"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:text="@string/mine_profile_empty_name"
-                        android:textColor="@color/text_primary"
-                        android:textSize="18sp"
+                        android:layout_weight="1"
+                        android:text="@string/mine_profile_card_title" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/profileEditBtn"
+                        style="@style/Widget.MaterialComponents.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="@dimen/min_touch_target"
+                        android:minWidth="0dp"
+                        android:text="@string/mine_profile_edit"
+                        android:textColor="@color/color_primary"
+                        android:textSize="@dimen/text_size_body_small"
+                        app:cornerRadius="@dimen/radius_medium" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/spacing_12"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/profileAvatar"
+                        android:layout_width="@dimen/avatar_size_medium"
+                        android:layout_height="@dimen/avatar_size_medium"
+                        android:background="@drawable/bg_avatar"
+                        android:gravity="center"
+                        android:text="@string/mine_avatar_placeholder"
+                        android:textColor="@color/color_primary"
+                        android:textSize="@dimen/text_size_page_title"
                         android:textStyle="bold" />
 
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/spacing_16"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/profileName"
+                            style="@style/TextAppearance.XiaoV.SectionTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/mine_profile_empty_name" />
+
+                        <TextView
+                            android:id="@+id/profileMajorGrade"
+                            style="@style/TextAppearance.XiaoV.BodySecondary"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/spacing_4"
+                            android:text="@string/mine_profile_empty_major_grade" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/stroke_width"
+                    android:layout_marginTop="@dimen/spacing_16"
+                    android:background="@color/color_divider" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/spacing_12"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
                     <TextView
-                        android:id="@+id/profileMajorGrade"
+                        style="@style/TextAppearance.XiaoV.BodySecondary"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="@string/mine_profile_empty_major_grade"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="13sp" />
+                        android:text="@string/mine_profile_preference_label" />
+
+                    <TextView
+                        android:id="@+id/profilePreference"
+                        style="@style/Widget.XiaoV.Chip.Success"
+                        android:layout_width="wrap_content"
+                        android:layout_height="@dimen/chip_min_height"
+                        android:layout_marginStart="@dimen/spacing_8"
+                        android:text="@string/mine_profile_empty_preference" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/profileNotes"
+                    style="@style/TextAppearance.XiaoV.BodySecondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/spacing_12"
+                    android:background="@drawable/bg_chip_gray"
+                    android:padding="@dimen/spacing_12"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/card_spacing"
+            app:cardBackgroundColor="@color/color_surface"
+            app:cardCornerRadius="@dimen/radius_large"
+            app:cardElevation="@dimen/elevation_card"
+            app:strokeColor="@color/color_card_border"
+            app:strokeWidth="@dimen/stroke_width">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="@dimen/card_content_padding">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            style="@style/TextAppearance.XiaoV.SectionTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/mine_stats_title" />
+
+                        <TextView
+                            style="@style/TextAppearance.XiaoV.Caption"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/spacing_4"
+                            android:text="@string/mine_stats_description" />
+                    </LinearLayout>
+
+                    <ProgressBar
+                        android:id="@+id/mineStatsProgressBar"
+                        style="?android:attr/progressBarStyleSmall"
+                        android:layout_width="@dimen/min_touch_target"
+                        android:layout_height="@dimen/min_touch_target"
+                        android:indeterminateTint="@color/color_primary"
+                        android:padding="@dimen/spacing_12"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/spacing_12"
+                    android:baselineAligned="false"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="@dimen/home_stat_card_height"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_chip_blue"
+                        android:gravity="center"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/mineCompletionRateText"
+                            style="@style/TextAppearance.XiaoV.SectionTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/common_not_available"
+                            android:textColor="@color/color_primary" />
+
+                        <TextView
+                            style="@style/TextAppearance.XiaoV.Caption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/spacing_2"
+                            android:text="@string/mine_stats_completion" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="@dimen/home_stat_card_height"
+                        android:layout_marginStart="@dimen/spacing_8"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_chip_green"
+                        android:gravity="center"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/mineCompletedTasksText"
+                            style="@style/TextAppearance.XiaoV.SectionTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/common_not_available"
+                            android:textColor="@color/color_success" />
+
+                        <TextView
+                            style="@style/TextAppearance.XiaoV.Caption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/spacing_2"
+                            android:text="@string/mine_stats_completed" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/spacing_8"
+                    android:baselineAligned="false"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="@dimen/home_stat_card_height"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_chip_purple"
+                        android:gravity="center"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/mineFocusMinutesText"
+                            style="@style/TextAppearance.XiaoV.SectionTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/common_not_available"
+                            android:textColor="@color/color_info" />
+
+                        <TextView
+                            style="@style/TextAppearance.XiaoV.Caption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/spacing_2"
+                            android:text="@string/mine_stats_focus" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="@dimen/home_stat_card_height"
+                        android:layout_marginStart="@dimen/spacing_8"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_chip_orange"
+                        android:gravity="center"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/mineStreakDaysText"
+                            style="@style/TextAppearance.XiaoV.SectionTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/common_not_available"
+                            android:textColor="@color/color_warning" />
+
+                        <TextView
+                            style="@style/TextAppearance.XiaoV.Caption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/spacing_2"
+                            android:text="@string/mine_stats_streak" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/mineStatsMessageText"
+                    style="@style/TextAppearance.XiaoV.Caption"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/spacing_8"
+                    android:gravity="center"
+                    android:textColor="@color/color_danger"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/card_spacing"
+            app:cardBackgroundColor="@color/color_surface"
+            app:cardCornerRadius="@dimen/radius_large"
+            app:cardElevation="@dimen/elevation_card"
+            app:strokeColor="@color/color_card_border"
+            app:strokeWidth="@dimen/stroke_width">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="@dimen/card_content_padding">
+
+                <TextView
+                    style="@style/TextAppearance.XiaoV.SectionTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/mine_settings_title" />
+
+                <LinearLayout
+                    android:id="@+id/mineReminderSettingsRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/spacing_12"
+                    android:background="@drawable/ripple_home_task_row"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:orientation="horizontal"
+                    android:padding="@dimen/spacing_12">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            style="@style/TextAppearance.XiaoV.CardTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/mine_reminder_setting_title" />
+
+                        <TextView
+                            style="@style/TextAppearance.XiaoV.Caption"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="@dimen/spacing_2"
+                            android:text="@string/mine_reminder_setting_description" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/mineReminderStatusText"
+                        style="@style/Widget.XiaoV.Chip.Warning"
+                        android:layout_width="wrap_content"
+                        android:layout_height="@dimen/chip_min_height"
+                        android:layout_marginStart="@dimen/spacing_8"
+                        android:text="@string/mine_reminder_needs_setup" />
                 </LinearLayout>
             </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
-            <!-- 偏好标签 -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/card_spacing"
+            app:cardBackgroundColor="@color/color_surface"
+            app:cardCornerRadius="@dimen/radius_large"
+            app:cardElevation="@dimen/elevation_card"
+            app:strokeColor="@color/color_card_border"
+            app:strokeWidth="@dimen/stroke_width">
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="vertical"
+                android:padding="@dimen/card_content_padding">
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    style="@style/TextAppearance.XiaoV.SectionTitle"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="@string/mine_profile_preference_label"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
+                    android:text="@string/mine_data_title" />
 
                 <TextView
-                    android:id="@+id/profilePreference"
-                    android:layout_width="wrap_content"
-                    android:layout_height="24dp"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_chip_green"
-                    android:gravity="center"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:text="@string/mine_profile_empty_preference"
-                    android:textColor="@color/accent_mint"
-                    android:textSize="12sp" />
+                    style="@style/TextAppearance.XiaoV.BodySecondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/spacing_4"
+                    android:text="@string/mine_data_description" />
+
+                <ProgressBar
+                    android:id="@+id/mineDataProgressBar"
+                    style="?android:attr/progressBarStyleSmall"
+                    android:layout_width="@dimen/min_touch_target"
+                    android:layout_height="@dimen/min_touch_target"
+                    android:layout_gravity="center_horizontal"
+                    android:indeterminateTint="@color/color_primary"
+                    android:padding="@dimen/spacing_12"
+                    android:visibility="gone" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/mineExportDataButton"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/button_height"
+                    android:layout_marginTop="@dimen/spacing_12"
+                    android:minHeight="@dimen/button_height"
+                    android:text="@string/mine_export_data"
+                    android:textAllCaps="false"
+                    android:textColor="@color/color_primary"
+                    app:cornerRadius="@dimen/radius_medium"
+                    app:strokeColor="@color/color_primary" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/mineClearDataButton"
+                    style="@style/Widget.MaterialComponents.Button.TextButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/min_touch_target"
+                    android:layout_marginTop="@dimen/spacing_4"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:text="@string/mine_clear_data"
+                    android:textAllCaps="false"
+                    android:textColor="@color/color_danger" />
             </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
-            <!-- 备注 -->
-            <TextView
-                android:id="@+id/profileNotes"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text=""
-                android:textColor="@color/text_secondary"
-                android:textSize="13sp"
-                android:visibility="gone" />
-        </LinearLayout>
-
-        <!-- 项目信息卡片 -->
-        <LinearLayout
+        <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:background="@drawable/bg_card"
-            android:elevation="2dp"
-            android:orientation="vertical"
-            android:padding="16dp">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/mine_project_card_title"
-                android:textColor="@color/text_primary"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/mineInfoText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_chip_gray"
-                android:lineSpacingExtra="6dp"
-                android:padding="14dp"
-                android:textColor="@color/text_primary"
-                android:textSize="14sp" />
-        </LinearLayout>
-
-        <!-- 能力卡片 -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:background="@drawable/bg_card"
-            android:elevation="2dp"
-            android:orientation="vertical"
-            android:padding="16dp">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/mine_capability_title"
-                android:textColor="@color/text_primary"
-                android:textSize="16sp"
-                android:textStyle="bold" />
+            android:layout_marginTop="@dimen/card_spacing"
+            app:cardBackgroundColor="@color/color_surface"
+            app:cardCornerRadius="@dimen/radius_large"
+            app:cardElevation="@dimen/elevation_card"
+            app:strokeColor="@color/color_card_border"
+            app:strokeWidth="@dimen/stroke_width">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:orientation="horizontal">
+                android:orientation="vertical"
+                android:padding="@dimen/card_content_padding">
 
                 <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_chip_blue"
-                    android:gravity="center"
-                    android:text="@string/mine_capability_notice"
-                    android:textColor="@color/primary"
-                    android:textSize="12sp" />
+                    style="@style/TextAppearance.XiaoV.SectionTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/mine_capability_title" />
 
                 <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_chip_green"
-                    android:gravity="center"
-                    android:text="@string/mine_capability_extract"
-                    android:textColor="@color/accent_mint"
-                    android:textSize="12sp" />
+                    style="@style/TextAppearance.XiaoV.BodySecondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/spacing_4"
+                    android:text="@string/mine_capability_description" />
 
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_chip_orange"
-                    android:gravity="center"
-                    android:text="@string/mine_capability_deadline"
-                    android:textColor="@color/accent_warning"
-                    android:textSize="12sp" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/spacing_12"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        style="@style/Widget.XiaoV.Chip.Primary"
+                        android:layout_width="0dp"
+                        android:layout_height="@dimen/button_small_height"
+                        android:layout_weight="1"
+                        android:text="@string/mine_capability_notice" />
+
+                    <TextView
+                        style="@style/Widget.XiaoV.Chip.Success"
+                        android:layout_width="0dp"
+                        android:layout_height="@dimen/button_small_height"
+                        android:layout_marginStart="@dimen/spacing_8"
+                        android:layout_weight="1"
+                        android:text="@string/mine_capability_extract" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/spacing_8"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        style="@style/Widget.XiaoV.Chip.Warning"
+                        android:layout_width="0dp"
+                        android:layout_height="@dimen/button_small_height"
+                        android:layout_weight="1"
+                        android:text="@string/mine_capability_deadline" />
+
+                    <TextView
+                        style="@style/Widget.XiaoV.Chip.Primary"
+                        android:layout_width="0dp"
+                        android:layout_height="@dimen/button_small_height"
+                        android:layout_marginStart="@dimen/spacing_8"
+                        android:layout_weight="1"
+                        android:text="@string/mine_capability_reminder" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/spacing_8"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        style="@style/Widget.XiaoV.Chip.Primary"
+                        android:layout_width="0dp"
+                        android:layout_height="@dimen/button_small_height"
+                        android:layout_weight="1"
+                        android:text="@string/mine_capability_ask" />
+
+                    <TextView
+                        style="@style/Widget.XiaoV.Chip.Success"
+                        android:layout_width="0dp"
+                        android:layout_height="@dimen/button_small_height"
+                        android:layout_marginStart="@dimen/spacing_8"
+                        android:layout_weight="1"
+                        android:text="@string/mine_capability_advice" />
+                </LinearLayout>
             </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_chip_purple"
-                    android:gravity="center"
-                    android:text="@string/mine_capability_reminder"
-                    android:textColor="@color/accent_lavender"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_chip_blue"
-                    android:gravity="center"
-                    android:text="@string/mine_capability_ask"
-                    android:textColor="@color/primary"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:background="@drawable/bg_chip_gray"
-                    android:gravity="center"
-                    android:text="@string/mine_capability_advice"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
-            </LinearLayout>
-        </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
     </LinearLayout>
 </ScrollView>

@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Base spacing scale -->
+    <dimen name="spacing_2">2dp</dimen>
+    <dimen name="spacing_4">4dp</dimen>
+    <dimen name="spacing_6">6dp</dimen>
+    <dimen name="spacing_8">8dp</dimen>
+    <dimen name="spacing_10">10dp</dimen>
+    <dimen name="spacing_12">12dp</dimen>
+    <dimen name="spacing_16">16dp</dimen>
+    <dimen name="spacing_20">20dp</dimen>
+    <dimen name="spacing_24">24dp</dimen>
+    <dimen name="spacing_28">28dp</dimen>
+    <dimen name="spacing_32">32dp</dimen>
+    <dimen name="spacing_40">40dp</dimen>
+    <dimen name="spacing_48">48dp</dimen>
+
+    <!-- Semantic layout dimensions -->
+    <dimen name="page_horizontal_margin">16dp</dimen>
+    <dimen name="page_top_padding">20dp</dimen>
+    <dimen name="page_bottom_padding">24dp</dimen>
+    <dimen name="section_spacing">24dp</dimen>
+    <dimen name="card_spacing">12dp</dimen>
+    <dimen name="card_content_padding">16dp</dimen>
+    <dimen name="content_spacing_small">8dp</dimen>
+    <dimen name="content_spacing_medium">12dp</dimen>
+
+    <!-- Corners and strokes -->
+    <dimen name="radius_small">8dp</dimen>
+    <dimen name="radius_medium">12dp</dimen>
+    <dimen name="radius_large">16dp</dimen>
+    <dimen name="radius_extra_large">24dp</dimen>
+    <dimen name="radius_pill">999dp</dimen>
+    <dimen name="stroke_width">1dp</dimen>
+
+    <!-- Components -->
+    <dimen name="min_touch_target">48dp</dimen>
+    <dimen name="button_height">48dp</dimen>
+    <dimen name="button_small_height">40dp</dimen>
+    <dimen name="button_horizontal_padding">20dp</dimen>
+    <dimen name="input_min_height">48dp</dimen>
+    <dimen name="multiline_input_min_height">96dp</dimen>
+    <dimen name="input_horizontal_padding">14dp</dimen>
+    <dimen name="input_vertical_padding">12dp</dimen>
+    <dimen name="chip_min_height">28dp</dimen>
+    <dimen name="chip_horizontal_padding">12dp</dimen>
+    <dimen name="bottom_nav_height">64dp</dimen>
+    <dimen name="bottom_nav_item_margin">6dp</dimen>
+    <dimen name="task_tab_bar_height">56dp</dimen>
+    <dimen name="task_status_min_width">64dp</dimen>
+    <dimen name="home_task_course_max_width">88dp</dimen>
+    <dimen name="chat_bubble_max_width">520dp</dimen>
+    <dimen name="home_stat_card_height">72dp</dimen>
+    <dimen name="notice_input_min_height">160dp</dimen>
+    <dimen name="empty_state_min_height">128dp</dimen>
+    <dimen name="empty_state_padding">24dp</dimen>
+    <dimen name="empty_state_icon_size">64dp</dimen>
+    <dimen name="skeleton_line_height">14dp</dimen>
+    <dimen name="skeleton_line_height_large">20dp</dimen>
+    <dimen name="skeleton_card_height">112dp</dimen>
+    <dimen name="skeleton_width_large">160dp</dimen>
+    <dimen name="skeleton_width_medium">120dp</dimen>
+    <dimen name="skeleton_width_small">88dp</dimen>
+    <dimen name="chat_skeleton_height">44dp</dimen>
+    <dimen name="avatar_size_small">40dp</dimen>
+    <dimen name="avatar_size_medium">52dp</dimen>
+    <dimen name="avatar_size_large">80dp</dimen>
+    <dimen name="icon_size_small">20dp</dimen>
+    <dimen name="icon_size_medium">24dp</dimen>
+    <dimen name="elevation_card">2dp</dimen>
+
+    <!-- Typography -->
+    <dimen name="text_size_display">28sp</dimen>
+    <dimen name="text_size_page_title">24sp</dimen>
+    <dimen name="text_size_section_title">18sp</dimen>
+    <dimen name="text_size_card_title">16sp</dimen>
+    <dimen name="text_size_body">15sp</dimen>
+    <dimen name="text_size_body_small">14sp</dimen>
+    <dimen name="text_size_label">13sp</dimen>
+    <dimen name="text_size_caption">12sp</dimen>
+    <dimen name="text_size_button">15sp</dimen>
+    <dimen name="text_size_chip">12sp</dimen>
+    <dimen name="text_size_bottom_nav">12sp</dimen>
+    <dimen name="text_size_focus_timer">34sp</dimen>
+    <dimen name="text_line_spacing">3dp</dimen>
+</resources>

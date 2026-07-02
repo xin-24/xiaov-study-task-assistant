@@ -1,23 +1,54 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="primary">#1768F2</color>
-    <color name="primary_dark">#0D47B8</color>
-    <color name="primary_soft">#EAF2FF</color>
-    <color name="background">#F6F8FC</color>
+    <!-- Existing names are retained because current layouts and Java code reference them. -->
+    <color name="primary">#5B67D9</color>
+    <color name="primary_dark">#4651B8</color>
+    <color name="primary_soft">#EEF0FF</color>
+    <color name="background">#F7F9FC</color>
     <color name="surface">#FFFFFF</color>
-    <color name="surface_muted">#F0F4FA</color>
+    <color name="surface_muted">#F1F4F9</color>
     <color name="nav_surface">#FFFFFF</color>
-    <color name="text_primary">#182033</color>
-    <color name="text_secondary">#5D667A</color>
-    <color name="text_tertiary">#8B95A7</color>
-    <color name="stroke">#E3E9F3</color>
-    <color name="accent_mint">#22B879</color>
-    <color name="accent_mint_soft">#E8F8F1</color>
-    <color name="accent_warning">#FF8A00</color>
-    <color name="accent_warning_soft">#FFF2E2</color>
-    <color name="accent_lavender">#7456F1</color>
-    <color name="accent_lavender_soft">#F1EEFF</color>
-    <color name="accent_red">#F04438</color>
-    <color name="accent_red_soft">#FFF0EF</color>
+    <color name="text_primary">#202738</color>
+    <color name="text_secondary">#606A7D</color>
+    <color name="text_tertiary">#8C96A8</color>
+    <color name="stroke">#E3E7F0</color>
+    <color name="accent_mint">#2E9E78</color>
+    <color name="accent_mint_soft">#EAF7F2</color>
+    <color name="accent_warning">#C98224</color>
+    <color name="accent_warning_soft">#FFF4E5</color>
+    <color name="accent_lavender">#7565C8</color>
+    <color name="accent_lavender_soft">#F1EFFF</color>
+    <color name="accent_red">#D95757</color>
+    <color name="accent_red_soft">#FDEEEE</color>
     <color name="chip_gray">#EEF1F6</color>
+
+    <!-- Semantic design-system colors. Use these names in new UI work. -->
+    <color name="color_primary">@color/primary</color>
+    <color name="color_primary_dark">@color/primary_dark</color>
+    <color name="color_primary_soft">@color/primary_soft</color>
+    <color name="color_on_primary">#FFFFFF</color>
+    <color name="color_background">@color/background</color>
+    <color name="color_surface">@color/surface</color>
+    <color name="color_surface_variant">@color/surface_muted</color>
+    <color name="color_surface_pressed">#F2F4F8</color>
+    <color name="color_card_border">@color/stroke</color>
+    <color name="color_divider">#E8EBF2</color>
+    <color name="color_input_stroke">#D9DFEA</color>
+    <color name="color_input_stroke_focused">@color/primary</color>
+    <color name="color_text_primary">@color/text_primary</color>
+    <color name="color_text_secondary">@color/text_secondary</color>
+    <color name="color_text_tertiary">@color/text_tertiary</color>
+    <color name="color_text_disabled">#AAB2C0</color>
+    <color name="color_success">@color/accent_mint</color>
+    <color name="color_success_soft">@color/accent_mint_soft</color>
+    <color name="color_warning">@color/accent_warning</color>
+    <color name="color_warning_soft">@color/accent_warning_soft</color>
+    <color name="color_danger">@color/accent_red</color>
+    <color name="color_danger_soft">@color/accent_red_soft</color>
+    <color name="color_info">@color/accent_lavender</color>
+    <color name="color_info_soft">@color/accent_lavender_soft</color>
+    <color name="color_disabled_background">#E9EDF3</color>
+    <color name="color_scrim">#520F1524</color>
+    <color name="color_ripple">#1A5B67D9</color>
+    <color name="color_ripple_on_primary">#24FFFFFF</color>
 </resources>

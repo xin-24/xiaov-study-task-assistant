@@ -1,10 +1,7 @@
 package com.example.xiaovtask.ui.home;
 
 import android.app.Fragment;
-import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
-import android.text.format.DateFormat;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -13,6 +10,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.annotation.StringRes;
+import androidx.core.content.ContextCompat;
 import androidx.lifecycle.Observer;
 
 import com.example.xiaovtask.R;
@@ -29,7 +28,6 @@ import com.example.xiaovtask.util.ProactivePromptTextFormatter;
 
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
-import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
@@ -177,31 +175,31 @@ public class HomeFragment extends Fragment {
     }
 
     private void setupGreetingAndDate() {
-        // 动态问候语
         Calendar cal = Calendar.getInstance();
         int hour = cal.get(Calendar.HOUR_OF_DAY);
-        String greeting;
+        int greetingRes;
         if (hour < 6) {
-            greeting = "夜深了，注意休息";
+            greetingRes = R.string.home_greeting_late;
         } else if (hour < 12) {
-            greeting = "早上好，同学";
+            greetingRes = R.string.home_greeting_morning;
         } else if (hour < 14) {
-            greeting = "中午好，同学";
+            greetingRes = R.string.home_greeting_noon;
         } else if (hour < 18) {
-            greeting = "下午好，同学";
+            greetingRes = R.string.home_greeting_afternoon;
         } else {
-            greeting = "晚上好，同学";
+            greetingRes = R.string.home_greeting_evening;
         }
         if (greetingText != null) {
-            greetingText.setText(greeting);
+            greetingText.setText(greetingRes);
         }
-        // 当前日期
         if (dateText != null) {
-            String[] weekDays = {"周日", "周一", "周二", "周三", "周四", "周五", "周六"};
-            int dayOfWeek = cal.get(Calendar.DAY_OF_WEEK) - 1;
-            String dateStr = new SimpleDateFormat("yyyy年M月d日", Locale.CHINA).format(new Date())
-                    + " " + weekDays[dayOfWeek];
-            dateText.setText(dateStr);
+            Locale locale = Locale.getDefault();
+            String date = new SimpleDateFormat(
+                    getString(R.string.home_date_pattern),
+                    locale
+            ).format(cal.getTime());
+            String weekday = cal.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.SHORT, locale);
+            dateText.setText(getString(R.string.home_date_format, date, weekday == null ? "" : weekday));
         }
     }
 
@@ -230,11 +228,11 @@ public class HomeFragment extends Fragment {
         endedCountText.setText(String.valueOf(state.getEndedCount()));
         // 三个行动分组
         renderTaskGroup(mustStartList, mustStartEmpty, mustStartTitle,
-                state.getMustStartToday(), "🔴 今日必须开始 (%d)");
+                state.getMustStartToday(), R.string.home_must_start_count_format);
         renderTaskGroup(dueSoonList, dueSoonEmpty, dueSoonTitle,
-                state.getDueIn24Hours(), "⚠️ 24小时内截止 (%d)");
+                state.getDueIn24Hours(), R.string.home_due_soon_count_format);
         renderTaskGroup(overdueList, overdueEmpty, overdueTitle,
-                state.getOverdue(), "😰 已逾期未完成 (%d)");
+                state.getOverdue(), R.string.home_overdue_count_format);
     }
 
     private void renderCarePrompt(ProactivePrompt prompt) {
@@ -274,12 +272,12 @@ public class HomeFragment extends Fragment {
 
     private int getRiskLevelColor(String level) {
         if (RiskLevel.CRITICAL.equals(level)) {
-            return getResources().getColor(R.color.accent_red);
+            return ContextCompat.getColor(getActivity(), R.color.color_danger);
         }
         if (RiskLevel.HIGH.equals(level)) {
-            return getResources().getColor(R.color.accent_warning);
+            return ContextCompat.getColor(getActivity(), R.color.color_warning);
         }
-        return getResources().getColor(R.color.primary);
+        return ContextCompat.getColor(getActivity(), R.color.color_primary);
     }
 
     private String formatRiskReasons(TaskRisk taskRisk) {
@@ -320,80 +318,72 @@ public class HomeFragment extends Fragment {
     }
 
     private void renderTaskGroup(LinearLayout listContainer, TextView emptyView,
-                                  TextView titleView, List<LearningActionCard> tasks, String titleFormat) {
+                                  TextView titleView, List<LearningActionCard> tasks,
+                                  @StringRes int titleFormatRes) {
         listContainer.removeAllViews();
         if (tasks == null || tasks.isEmpty()) {
             emptyView.setVisibility(View.VISIBLE);
-            titleView.setText(String.format(titleFormat, 0));
+            titleView.setText(getString(titleFormatRes, 0));
             return;
         }
         emptyView.setVisibility(View.GONE);
-        titleView.setText(String.format(titleFormat, tasks.size()));
+        titleView.setText(getString(titleFormatRes, tasks.size()));
 
         for (int i = 0; i < Math.min(tasks.size(), 3); i++) {
             LearningActionCard task = tasks.get(i);
-            View itemView = createTaskItemView(task, i);
+            View itemView = createTaskItemView(listContainer, task, i);
             listContainer.addView(itemView);
         }
         if (tasks.size() > 3) {
             TextView moreText = new TextView(getActivity());
-            moreText.setText("还有 " + (tasks.size() - 3) + " 个任务...");
-            moreText.setTextColor(getResources().getColor(R.color.text_secondary));
-            moreText.setTextSize(13);
-            moreText.setPadding(0, 8, 0, 0);
+            moreText.setText(getString(R.string.home_more_tasks_format, tasks.size() - 3));
+            moreText.setTextAppearance(R.style.TextAppearance_XiaoV_Caption);
+            moreText.setPadding(
+                    0,
+                    getResources().getDimensionPixelSize(R.dimen.spacing_8),
+                    0,
+                    0
+            );
             listContainer.addView(moreText);
         }
     }
 
-    private View createTaskItemView(LearningActionCard task, int index) {
-        LinearLayout row = new LinearLayout(getActivity());
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+    private View createTaskItemView(LinearLayout parent, LearningActionCard task, int index) {
+        View row = LayoutInflater.from(getActivity()).inflate(
+                R.layout.item_home_task_compact,
+                parent,
+                false
+        );
         LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         if (index > 0) {
-            rowParams.topMargin = dpToPx(6);
+            rowParams.topMargin = getResources().getDimensionPixelSize(R.dimen.spacing_6);
         }
         row.setLayoutParams(rowParams);
-        row.setPadding(dpToPx(10), dpToPx(8), dpToPx(10), dpToPx(8));
 
-        // 背景
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFFF5F5F5); // 浅灰
-        bg.setCornerRadius(dpToPx(8));
-        row.setBackground(bg);
-
-        // 标题
-        TextView titleText = new TextView(getActivity());
+        TextView titleText = row.findViewById(R.id.homeCompactTaskTitle);
+        TextView courseText = row.findViewById(R.id.homeCompactTaskCourse);
+        TextView remainingText = row.findViewById(R.id.homeCompactTaskRemaining);
         titleText.setText(task.getTitle());
-        titleText.setTextColor(getResources().getColor(R.color.text_primary));
-        titleText.setTextSize(14);
-        titleText.setMaxLines(1);
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        titleText.setLayoutParams(titleParams);
-        row.addView(titleText);
-
-        // 课程
         if (task.getCourse() != null && !task.getCourse().isEmpty()) {
-            TextView courseText = new TextView(getActivity());
             courseText.setText(task.getCourse());
-            courseText.setTextColor(getResources().getColor(R.color.text_secondary));
-            courseText.setTextSize(12);
-            courseText.setPadding(dpToPx(8), 0, 0, 0);
-            row.addView(courseText);
+            courseText.setVisibility(View.VISIBLE);
+        } else {
+            courseText.setVisibility(View.GONE);
         }
 
-        // 剩余时间
-        TextView remainingText = new TextView(getActivity());
-        remainingText.setText(formatRemainingTime(task.getDeadline()));
-        remainingText.setTextColor(getResources().getColor(
-                isOverdue(task.getDeadline()) ? R.color.accent_warning : R.color.text_secondary));
-        remainingText.setTextSize(12);
-        remainingText.setPadding(dpToPx(8), 0, 0, 0);
-        row.addView(remainingText);
+        String remainingTime = formatRemainingTime(task.getDeadline());
+        remainingText.setText(remainingTime);
+        remainingText.setTextColor(ContextCompat.getColor(
+                getActivity(),
+                isOverdue(task.getDeadline()) ? R.color.color_danger : R.color.color_text_secondary
+        ));
+        row.setContentDescription(getString(
+                R.string.home_task_content_description_format,
+                task.getTitle(),
+                remainingTime
+        ));
 
-        // 点击跳转
         row.setOnClickListener(v -> {
             if (getActivity() instanceof MainActivity) {
                 ((MainActivity) getActivity()).openTaskPage();
@@ -407,21 +397,21 @@ public class HomeFragment extends Fragment {
         long now = System.currentTimeMillis();
         long remainingMillis = deadline - now;
         if (remainingMillis <= 0) {
-            return "已逾期";
+            return getString(R.string.home_due_overdue);
         }
         if (isSameDay(now, deadline)) {
             long hours = TimeUnit.MILLISECONDS.toHours(remainingMillis);
             if (hours <= 0) {
-                long minutes = TimeUnit.MILLISECONDS.toMinutes(remainingMillis);
-                return minutes + "分钟后";
+                long minutes = Math.max(1, TimeUnit.MILLISECONDS.toMinutes(remainingMillis));
+                return getString(R.string.home_due_minutes, minutes);
             }
-            return hours + "小时后";
+            return getString(R.string.home_due_hours, hours);
         }
         long remainingDays = (remainingMillis + TimeUnit.DAYS.toMillis(1) - 1) / TimeUnit.DAYS.toMillis(1);
         if (remainingDays <= 1) {
-            return "明天";
+            return getString(R.string.home_due_tomorrow);
         }
-        return remainingDays + "天后";
+        return getString(R.string.home_due_days, remainingDays);
     }
 
     private boolean isOverdue(long deadline) {
@@ -437,8 +427,4 @@ public class HomeFragment extends Fragment {
                 && firstCalendar.get(Calendar.DAY_OF_YEAR) == secondCalendar.get(Calendar.DAY_OF_YEAR);
     }
 
-    private int dpToPx(int dp) {
-        float density = getResources().getDisplayMetrics().density;
-        return Math.round(dp * density);
-    }
 }

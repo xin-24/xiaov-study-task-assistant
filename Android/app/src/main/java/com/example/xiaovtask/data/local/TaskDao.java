@@ -80,6 +80,10 @@ public class TaskDao {
         return db.delete(DBHelper.TABLE_LEARNING_CARD, "id=?", new String[]{String.valueOf(cardId)});
     }
 
+    public int deleteAllCards(SQLiteDatabase db) {
+        return db.delete(DBHelper.TABLE_LEARNING_CARD, null, null);
+    }
+
     public int updateStatus(SQLiteDatabase db, long cardId, String status, long updatedAt) {
         ContentValues values = new ContentValues();
         values.put("status", status);

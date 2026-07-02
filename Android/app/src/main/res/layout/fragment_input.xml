@@ -1,71 +1,155 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/background"
-    android:orientation="vertical"
-    android:padding="24dp">
+    android:background="@color/color_background"
+    android:clipToPadding="false"
+    android:fillViewport="true"
+    android:importantForAutofill="noExcludeDescendants">
 
-    <TextView
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="@string/input_page_title"
-        android:textColor="@color/text_primary"
-        android:textSize="22sp"
-        android:textStyle="bold" />
+        android:orientation="vertical"
+        android:paddingStart="@dimen/page_horizontal_margin"
+        android:paddingTop="@dimen/page_top_padding"
+        android:paddingEnd="@dimen/page_horizontal_margin"
+        android:paddingBottom="@dimen/page_bottom_padding">
 
-    <EditText
-        android:id="@+id/noticeEditText"
-        android:layout_width="match_parent"
-        android:layout_height="160dp"
-        android:layout_marginTop="16dp"
-        android:background="@color/surface"
-        android:gravity="top"
-        android:hint="@string/input_notice_hint"
-        android:inputType="textMultiLine"
-        android:padding="14dp"
-        android:textColor="@color/text_primary"
-        android:textSize="15sp" />
+        <TextView
+            style="@style/TextAppearance.XiaoV.PageTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/input_page_title" />
 
-    <Button
-        android:id="@+id/analyzeNoticeButton"
-        android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:layout_marginTop="16dp"
-        android:text="@string/analyze_notice" />
+        <TextView
+            style="@style/TextAppearance.XiaoV.BodySecondary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/spacing_6"
+            android:text="@string/input_page_description" />
 
-    <Button
-        android:id="@+id/uploadNoticeImageButton"
-        android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:layout_marginTop="10dp"
-        android:text="@string/upload_notice_image" />
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/spacing_20"
+            app:cardBackgroundColor="@color/color_surface"
+            app:cardCornerRadius="@dimen/radius_large"
+            app:cardElevation="0dp"
+            app:strokeColor="@color/color_card_border"
+            app:strokeWidth="@dimen/stroke_width">
 
-    <Button
-        android:id="@+id/voiceInputButton"
-        android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:layout_marginTop="10dp"
-        android:background="@drawable/bg_secondary_button"
-        android:text="@string/voice_input_audio_file"
-        android:textAllCaps="false"
-        android:textColor="@color/text_secondary"
-        android:textSize="14sp" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="@dimen/card_content_padding">
 
-    <ProgressBar
-        android:id="@+id/inputProgressBar"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginTop="16dp"
-        android:visibility="gone" />
+                <com.google.android.material.textfield.TextInputLayout
+                    style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="@string/input_content_label"
+                    app:boxCornerRadiusBottomEnd="@dimen/radius_medium"
+                    app:boxCornerRadiusBottomStart="@dimen/radius_medium"
+                    app:boxCornerRadiusTopEnd="@dimen/radius_medium"
+                    app:boxCornerRadiusTopStart="@dimen/radius_medium"
+                    app:boxStrokeColor="@color/color_primary"
+                    app:helperText="@string/input_notice_hint"
+                    app:hintTextColor="@color/color_text_secondary">
 
-    <TextView
-        android:id="@+id/inputMessageText"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:textColor="@color/text_secondary"
-        android:textSize="14sp"
-        android:visibility="gone" />
-</LinearLayout>
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/noticeEditText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="top|start"
+                        android:inputType="textMultiLine"
+                        android:maxLines="10"
+                        android:minHeight="@dimen/notice_input_min_height"
+                        android:minLines="6"
+                        android:textColor="@color/color_text_primary"
+                        android:textSize="@dimen/text_size_body" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/analyzeNoticeButton"
+                    style="@style/Widget.MaterialComponents.Button"
+                    android:layout_width="match_parent"
+                    android:layout_height="@dimen/button_height"
+                    android:layout_marginTop="@dimen/spacing_16"
+                    android:minHeight="@dimen/button_height"
+                    android:text="@string/analyze_notice"
+                    android:textAllCaps="false"
+                    android:textColor="@color/color_on_primary"
+                    app:backgroundTint="@color/color_primary"
+                    app:cornerRadius="@dimen/radius_medium" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <TextView
+            style="@style/TextAppearance.XiaoV.SectionTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/section_spacing"
+            android:text="@string/input_other_methods" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/uploadNoticeImageButton"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/button_height"
+            android:layout_marginTop="@dimen/spacing_12"
+            android:minHeight="@dimen/button_height"
+            android:text="@string/upload_notice_image"
+            android:textAllCaps="false"
+            android:textColor="@color/color_primary"
+            app:backgroundTint="@color/color_surface"
+            app:cornerRadius="@dimen/radius_medium"
+            app:strokeColor="@color/color_input_stroke" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/voiceInputButton"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/button_height"
+            android:layout_marginTop="@dimen/spacing_10"
+            android:minHeight="@dimen/button_height"
+            android:text="@string/voice_record_start"
+            android:textAllCaps="false"
+            android:textColor="@color/color_primary"
+            app:backgroundTint="@color/color_primary_soft"
+            app:cornerRadius="@dimen/radius_medium"
+            app:strokeColor="@color/color_primary" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/audioFileInputButton"
+            style="@style/Widget.MaterialComponents.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/button_height"
+            android:layout_marginTop="@dimen/spacing_8"
+            android:minHeight="@dimen/button_height"
+            android:text="@string/voice_input_audio_file"
+            android:textAllCaps="false"
+            android:textColor="@color/color_text_secondary" />
+
+        <ProgressBar
+            android:id="@+id/inputProgressBar"
+            android:layout_width="@dimen/min_touch_target"
+            android:layout_height="@dimen/min_touch_target"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="@dimen/spacing_16"
+            android:indeterminateTint="@color/color_primary"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/inputMessageText"
+            style="@style/TextAppearance.XiaoV.BodySecondary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/spacing_12"
+            android:background="@drawable/bg_chip_gray"
+            android:padding="@dimen/spacing_12"
+            android:visibility="gone" />
+    </LinearLayout>
+</ScrollView>

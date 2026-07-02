@@ -1,110 +1,126 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content">
+    android:layout_height="wrap_content"
+    android:background="@color/color_surface"
+    android:clipToPadding="false"
+    android:importantForAutofill="noExcludeDescendants">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingStart="20dp"
-        android:paddingTop="16dp"
-        android:paddingEnd="20dp"
-        android:paddingBottom="8dp">
+        android:paddingStart="@dimen/spacing_20"
+        android:paddingTop="@dimen/spacing_12"
+        android:paddingEnd="@dimen/spacing_20"
+        android:paddingBottom="@dimen/spacing_8">
 
-        <!-- 姓名 -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="@string/mine_dialog_name_label"
-            android:textColor="@color/text_primary"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-
-        <EditText
-            android:id="@+id/editName"
+        <com.google.android.material.textfield.TextInputLayout
+            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:hint="@string/mine_dialog_name_hint"
-            android:inputType="textPersonName"
-            android:maxLines="1"
-            android:textSize="15sp" />
+            android:hint="@string/mine_dialog_name_label"
+            app:boxCornerRadiusBottomEnd="@dimen/radius_medium"
+            app:boxCornerRadiusBottomStart="@dimen/radius_medium"
+            app:boxCornerRadiusTopEnd="@dimen/radius_medium"
+            app:boxCornerRadiusTopStart="@dimen/radius_medium">
 
-        <!-- 专业 -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="@string/mine_dialog_major_label"
-            android:textColor="@color/text_primary"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/editName"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="@string/mine_dialog_name_hint"
+                android:inputType="textPersonName"
+                android:maxLines="1"
+                android:minHeight="@dimen/input_min_height"
+                android:textColor="@color/color_text_primary"
+                android:textSize="@dimen/text_size_body" />
+        </com.google.android.material.textfield.TextInputLayout>
 
-        <EditText
-            android:id="@+id/editMajor"
+        <com.google.android.material.textfield.TextInputLayout
+            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:hint="@string/mine_dialog_major_hint"
-            android:inputType="text"
-            android:maxLines="1"
-            android:textSize="15sp" />
+            android:layout_marginTop="@dimen/spacing_12"
+            android:hint="@string/mine_dialog_major_label"
+            app:boxCornerRadiusBottomEnd="@dimen/radius_medium"
+            app:boxCornerRadiusBottomStart="@dimen/radius_medium"
+            app:boxCornerRadiusTopEnd="@dimen/radius_medium"
+            app:boxCornerRadiusTopStart="@dimen/radius_medium">
 
-        <!-- 年级 -->
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/editMajor"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="@string/mine_dialog_major_hint"
+                android:inputType="text"
+                android:maxLines="1"
+                android:minHeight="@dimen/input_min_height"
+                android:textColor="@color/color_text_primary"
+                android:textSize="@dimen/text_size_body" />
+        </com.google.android.material.textfield.TextInputLayout>
+
         <TextView
+            style="@style/TextAppearance.XiaoV.Label"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="@dimen/spacing_16"
             android:text="@string/mine_dialog_grade_label"
-            android:textColor="@color/text_primary"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+            android:textColor="@color/color_text_primary" />
 
         <Spinner
             android:id="@+id/editGrade"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:layout_marginTop="6dp"
+            android:layout_height="@dimen/min_touch_target"
+            android:layout_marginTop="@dimen/spacing_4"
+            android:backgroundTint="@color/color_primary"
             android:entries="@array/grade_options"
-            android:textSize="15sp" />
+            android:paddingStart="@dimen/spacing_8"
+            android:paddingEnd="@dimen/spacing_8"
+            android:spinnerMode="dropdown" />
 
-        <!-- 任务偏好 -->
         <TextView
+            style="@style/TextAppearance.XiaoV.Label"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="@dimen/spacing_16"
             android:text="@string/mine_dialog_preference_label"
-            android:textColor="@color/text_primary"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+            android:textColor="@color/color_text_primary" />
 
         <Spinner
             android:id="@+id/editPreference"
             android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:layout_marginTop="6dp"
+            android:layout_height="@dimen/min_touch_target"
+            android:layout_marginTop="@dimen/spacing_4"
+            android:backgroundTint="@color/color_primary"
             android:entries="@array/preference_options"
-            android:textSize="15sp" />
+            android:paddingStart="@dimen/spacing_8"
+            android:paddingEnd="@dimen/spacing_8"
+            android:spinnerMode="dropdown" />
 
-        <!-- 备注 -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="@string/mine_dialog_notes_label"
-            android:textColor="@color/text_primary"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-
-        <EditText
-            android:id="@+id/editNotes"
+        <com.google.android.material.textfield.TextInputLayout
+            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:hint="@string/mine_dialog_notes_hint"
-            android:inputType="textMultiLine"
-            android:minLines="2"
-            android:textSize="15sp" />
+            android:layout_marginTop="@dimen/spacing_16"
+            android:hint="@string/mine_dialog_notes_label"
+            app:boxCornerRadiusBottomEnd="@dimen/radius_medium"
+            app:boxCornerRadiusBottomStart="@dimen/radius_medium"
+            app:boxCornerRadiusTopEnd="@dimen/radius_medium"
+            app:boxCornerRadiusTopStart="@dimen/radius_medium">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/editNotes"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="top|start"
+                android:hint="@string/mine_dialog_notes_hint"
+                android:inputType="textMultiLine|textCapSentences"
+                android:minHeight="@dimen/multiline_input_min_height"
+                android:minLines="3"
+                android:textColor="@color/color_text_primary"
+                android:textSize="@dimen/text_size_body" />
+        </com.google.android.material.textfield.TextInputLayout>
     </LinearLayout>
 </ScrollView>

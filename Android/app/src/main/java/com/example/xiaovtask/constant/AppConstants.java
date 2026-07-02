@@ -5,6 +5,8 @@ public final class AppConstants {
     public static final String EXTRA_REMINDER_ID = "extra_reminder_id";
     public static final String ACTION_REMINDER_ALARM = "com.example.xiaovtask.ACTION_REMINDER_ALARM";
     public static final String ACTION_APP_NOTIFICATION_SETTINGS = "android.settings.APP_NOTIFICATION_SETTINGS";
+    public static final String ACTION_REQUEST_SCHEDULE_EXACT_ALARM =
+            "android.settings.REQUEST_SCHEDULE_EXACT_ALARM";
     public static final String EXTRA_APP_PACKAGE = "android.provider.extra.APP_PACKAGE";
     public static final String ACTION_EXACT_ALARM_PERMISSION_CHANGED =
             "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED";
@@ -15,6 +17,7 @@ public final class AppConstants {
     public static final String NOTICE_RECOGNIZE_IMAGE_PATH = "/ai/notice/recognize-image";
     public static final String TASK_ACTION_PARSE_PATH = "/ai/task/parse-action";
     public static final String NOTICE_RECOGNIZE_AUDIO_PATH = "/ai/notice/recognize-audio";
+    public static final String ASR_TRANSCRIBE_PATH = "/ai/audio/transcribe";
     public static final String AUTH_REGISTER_PATH = "/auth/register";
     public static final String AUTH_LOGIN_PATH = "/auth/login";
     public static final String AUTH_PREFERENCES = "auth_session";
@@ -25,6 +28,8 @@ public final class AppConstants {
     public static final String AUTH_USERNAME_KEY = "auth_username";
     public static final String ACTION_AUTH_EXPIRED = "com.example.xiaovtask.ACTION_AUTH_EXPIRED";
     public static final String EXTRA_AUTH_EXPIRED = "extra_auth_expired";
+    public static final String STATE_SELECTED_NAV_ITEM = "state_selected_nav_item";
+    public static final int REQUEST_EXPORT_LEARNING_DATA = 2101;
 
     private AppConstants() {
     }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/actionCancelTask"
+        android:title="@string/cancel_task" />
+    <item
+        android:id="@+id/actionDeleteTask"
+        android:title="@string/delete_task" />
+</menu>

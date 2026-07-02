@@ -1,75 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/mainRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/background"
+    android:background="@drawable/bg_app"
+    android:clipChildren="false"
     android:orientation="vertical">
 
     <FrameLayout
         android:id="@+id/fragmentContainer"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1" />
+        android:layout_weight="1"
+        android:background="@color/color_background" />
 
-    <View
+    <com.google.android.material.bottomnavigation.BottomNavigationView
+        android:id="@+id/bottomNavigation"
         android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/stroke" />
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="70dp"
+        android:layout_height="@dimen/bottom_nav_height"
+        android:layout_marginStart="@dimen/spacing_12"
+        android:layout_marginTop="@dimen/spacing_4"
+        android:layout_marginEnd="@dimen/spacing_12"
+        android:layout_marginBottom="@dimen/spacing_8"
         android:background="@drawable/bg_nav"
-        android:orientation="horizontal"
-        android:paddingTop="4dp"
-        android:paddingBottom="4dp">
-
-        <TextView
-            android:id="@+id/navHome"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:drawableTop="@drawable/ic_nav_home"
-            android:drawablePadding="3dp"
-            android:gravity="center"
-            android:text="@string/nav_home"
-            android:textColor="@color/text_secondary"
-            android:textSize="12sp" />
-
-        <TextView
-            android:id="@+id/navTask"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:drawableTop="@drawable/ic_nav_task"
-            android:drawablePadding="3dp"
-            android:gravity="center"
-            android:text="@string/nav_task"
-            android:textColor="@color/text_secondary"
-            android:textSize="12sp" />
-
-        <TextView
-            android:id="@+id/navAskV"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:drawableTop="@drawable/ic_nav_ask"
-            android:drawablePadding="3dp"
-            android:gravity="center"
-            android:text="@string/nav_ask_v"
-            android:textColor="@color/text_secondary"
-            android:textSize="12sp" />
-
-        <TextView
-            android:id="@+id/navMine"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:drawableTop="@drawable/ic_nav_mine"
-            android:drawablePadding="3dp"
-            android:gravity="center"
-            android:text="@string/nav_mine"
-            android:textColor="@color/text_secondary"
-            android:textSize="12sp" />
-    </LinearLayout>
+        android:elevation="@dimen/spacing_8"
+        app:itemHorizontalTranslationEnabled="false"
+        app:itemBackground="@drawable/bg_bottom_nav_item"
+        app:itemIconSize="@dimen/icon_size_medium"
+        app:itemIconTint="@color/bottom_navigation_item_color"
+        app:itemRippleColor="@color/color_ripple"
+        app:itemTextAppearanceActive="@style/TextAppearance.XiaoV.BottomNavigation.Active"
+        app:itemTextAppearanceInactive="@style/TextAppearance.XiaoV.BottomNavigation.Inactive"
+        app:itemTextColor="@color/bottom_navigation_item_color"
+        app:labelVisibilityMode="labeled"
+        app:menu="@menu/menu_bottom_navigation" />
 </LinearLayout>

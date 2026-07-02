@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/ripple_home_task_row"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center_vertical"
+    android:minHeight="@dimen/min_touch_target"
+    android:orientation="horizontal"
+    android:paddingStart="@dimen/spacing_12"
+    android:paddingTop="@dimen/spacing_8"
+    android:paddingEnd="@dimen/spacing_12"
+    android:paddingBottom="@dimen/spacing_8">
+
+    <TextView
+        android:id="@+id/homeCompactTaskTitle"
+        style="@style/TextAppearance.XiaoV.Body"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="1" />
+
+    <TextView
+        android:id="@+id/homeCompactTaskCourse"
+        style="@style/TextAppearance.XiaoV.Caption"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/spacing_8"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:maxWidth="@dimen/home_task_course_max_width" />
+
+    <TextView
+        android:id="@+id/homeCompactTaskRemaining"
+        style="@style/TextAppearance.XiaoV.Caption"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/spacing_8"
+        android:maxLines="1" />
+</LinearLayout>

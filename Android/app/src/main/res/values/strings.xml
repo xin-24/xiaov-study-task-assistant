@@ -8,8 +8,17 @@
     <string name="page_home_title">首页</string>
     <string name="page_task_title">任务</string>
     <string name="page_ask_v_title">小V</string>
+    <string name="ask_page_description">任务拆解、时间安排和学习问题，都可以在这里聊。</string>
     <string name="page_mine_title">我的</string>
+    <string name="mine_page_description">管理个人档案，查看当前设备上的学习能力与提醒状态。</string>
     <string name="home_greeting">早上好，同学</string>
+    <string name="home_greeting_late">夜深了，注意休息</string>
+    <string name="home_greeting_morning">早上好，同学</string>
+    <string name="home_greeting_noon">中午好，同学</string>
+    <string name="home_greeting_afternoon">下午好，同学</string>
+    <string name="home_greeting_evening">晚上好，同学</string>
+    <string name="home_date_pattern">yyyy年M月d日</string>
+    <string name="home_date_format">%1$s · %2$s</string>
     <string name="home_subtitle">今天也要稳稳推进学习任务</string>
     <string name="home_overview">今日概览</string>
     <string name="home_pending_notice">待开始任务</string>
@@ -53,7 +62,13 @@
     <string name="home_due_today">今天截止</string>
     <string name="home_due_tomorrow">明天截止</string>
     <string name="home_due_days">剩余 %1$d 天</string>
+    <string name="home_due_minutes">%1$d 分钟后</string>
+    <string name="home_due_hours">%1$d 小时后</string>
+    <string name="home_task_content_description_format">%1$s，%2$s</string>
     <string name="task_create_from_notice">输入通知</string>
+    <string name="task_page_title">我的任务</string>
+    <string name="task_page_description">小V会帮你按截止时间和风险排序</string>
+    <string name="task_create_from_notice_full">从通知创建任务</string>
     <string name="task_tab_all">全部</string>
     <string name="task_tab_todo">待办</string>
     <string name="task_tab_doing">进行中</string>
@@ -61,6 +76,7 @@
     <string name="task_card_course_marker">课</string>
     <string name="mine_profile_title">同学你好</string>
     <string name="mine_avatar_letter">V</string>
+    <string name="mine_avatar_placeholder">?</string>
     <string name="mine_profile_badge">学生</string>
     <string name="mine_profile_subtitle">学习任务 Demo 账号</string>
     <string name="mine_profile_card_title">个人档案</string>
@@ -88,8 +104,39 @@
     <string name="mine_profile_save_success">个人信息已保存</string>
     <string name="mine_profile_save_error">保存个人信息失败</string>
     <string name="mine_profile_load_error">加载个人信息失败</string>
-    <string name="mine_project_card_title">项目 / Demo 信息</string>
     <string name="mine_capability_title">当前能力</string>
+    <string name="mine_capability_description">小V目前可以协助完成这些学习动作</string>
+    <string name="mine_stats_title">学习数据</string>
+    <string name="mine_stats_description">根据本机任务和专注记录实时计算</string>
+    <string name="mine_stats_completion">完成率</string>
+    <string name="mine_stats_completed">已完成任务</string>
+    <string name="mine_stats_focus">累计专注</string>
+    <string name="mine_stats_streak">连续学习</string>
+    <string name="mine_stats_percent_format">%1$d%%</string>
+    <string name="mine_stats_completed_format">%1$d / %2$d</string>
+    <string name="mine_stats_focus_minutes_format">%1$d 分钟</string>
+    <string name="mine_stats_focus_hours_format">%1$d 小时 %2$d 分钟</string>
+    <string name="mine_stats_streak_format">%1$d 天</string>
+    <string name="mine_stats_load_error">学习数据暂时无法加载</string>
+    <string name="mine_settings_title">提醒与设置</string>
+    <string name="mine_reminder_setting_title">学习提醒</string>
+    <string name="mine_reminder_setting_description">通知权限与精确闹钟</string>
+    <string name="mine_reminder_ready">已开启</string>
+    <string name="mine_reminder_needs_setup">需要设置</string>
+    <string name="mine_reminder_all_ready">学习提醒所需权限已开启</string>
+    <string name="mine_data_title">数据管理</string>
+    <string name="mine_data_description">导出或清除保存在当前手机上的学习记录</string>
+    <string name="mine_export_data">导出学习数据</string>
+    <string name="mine_clear_data">清除学习数据</string>
+    <string name="mine_export_file_name">小V学习数据.json</string>
+    <string name="mine_export_success">学习数据已导出</string>
+    <string name="mine_export_error">导出学习数据失败</string>
+    <string name="mine_clear_title">清除本地学习数据？</string>
+    <string name="mine_clear_message">将删除任务、子任务、提醒、专注和小V对话记录；账号与个人档案会保留。此操作无法撤销。</string>
+    <string name="mine_clear_confirm">确认清除</string>
+    <string name="mine_clear_success">本地学习数据已清除</string>
+    <string name="mine_clear_reminder_warning">数据已清除，但部分系统提醒取消失败</string>
+    <string name="mine_clear_error">清除学习数据失败</string>
     <string name="mine_capability_notice">通知解析</string>
     <string name="mine_capability_extract">任务提取</string>
     <string name="mine_capability_deadline">DDL识别</string>
@@ -97,6 +144,12 @@
     <string name="mine_capability_ask">小V问答</string>
     <string name="mine_capability_advice">学习建议</string>
     <string name="task_list_error">任务列表加载失败</string>
+    <string name="task_empty_title">还没有学习任务</string>
+    <string name="task_empty_description">把班群或学习平台通知交给小V，第一张行动卡会出现在这里。</string>
+    <string name="task_empty_action">创建第一项任务</string>
+    <string name="task_error_title">任务暂时没有加载出来</string>
+    <string name="task_retry">重新加载</string>
+    <string name="task_loading_description">正在整理你的学习任务…</string>
     <string name="task_start_format">最晚开始：%1$s</string>
     <string name="task_deadline_format">DDL：%1$s</string>
     <string name="task_status_todo">待办</string>
@@ -143,13 +196,32 @@
     <string name="focus_task_unavailable">该任务当前不能开始专注</string>
     <string name="cancel_task">取消</string>
     <string name="delete_task">删除</string>
+    <string name="task_more_actions">更多任务操作</string>
+    <string name="task_detail_expand">查看任务详情</string>
+    <string name="task_detail_collapse">收起任务详情</string>
+    <string name="task_subtasks_title">子任务清单</string>
     <string name="open_input_page">输入通知</string>
     <string name="input_page_title">输入通知</string>
+    <string name="input_page_description">把老师或学习平台的通知交给小V，自动整理成可执行任务。</string>
+    <string name="input_content_label">通知内容</string>
+    <string name="input_other_methods">也可以通过图片或语音输入</string>
     <string name="input_notice_hint">粘贴班群通知、学习平台通知或老师语音转写文本</string>
     <string name="input_sample_notice">明天下午5点前完成数学练习册第3页，记得提前提醒。</string>
     <string name="analyze_notice">识别通知</string>
     <string name="upload_notice_image">上传通知图片</string>
-    <string name="voice_input_audio_file">🎤 语音输入（PCM/WAV，最长60秒）</string>
+    <string name="voice_record_start">开始语音输入</string>
+    <string name="voice_record_stop">停止并识别</string>
+    <string name="voice_record_starting">正在准备麦克风…</string>
+    <string name="voice_recording">正在录音，最长60秒</string>
+    <string name="voice_record_finishing">正在结束录音…</string>
+    <string name="voice_record_permission_denied">需要麦克风权限才能直接语音输入</string>
+    <string name="voice_record_unavailable">当前设备的麦克风不可用</string>
+    <string name="voice_record_already_active">当前已有一段录音正在进行</string>
+    <string name="voice_record_start_failed">无法启动麦克风录音</string>
+    <string name="voice_record_too_short">录音时间太短，请至少说话半秒</string>
+    <string name="voice_record_failed">录音失败，请稍后重试</string>
+    <string name="voice_record_cancelled">录音已取消</string>
+    <string name="voice_input_audio_file">选择语音文件（PCM/WAV）</string>
     <string name="select_asr_audio">选择16kHz、16bit、单声道语音文件</string>
     <string name="input_analyze_error">通知识别失败</string>
     <string name="confirm_page_title">识别确认</string>
@@ -158,6 +230,10 @@
     <string name="confirm_source_description">用于核对来源内容；如果图片里包含系统状态栏或无关通知，可只参考下方任务字段。</string>
     <string name="confirm_card_label">任务卡内容</string>
     <string name="confirm_card_description">这些内容会保存到任务列表，保存前可以直接修改。</string>
+    <string name="confirm_schedule_section_title">执行与提醒</string>
+    <string name="confirm_confidence_high">高置信</string>
+    <string name="confirm_confidence_review">需确认</string>
+    <string name="confirm_confidence_low">低置信</string>
     <string name="confirm_title_label">任务标题</string>
     <string name="confirm_title_hint">任务标题</string>
     <string name="confirm_subject_label">科目 / 分类</string>
@@ -168,6 +244,7 @@
     <string name="confirm_reminder_hint">提前提醒分钟数</string>
     <string name="confirm_duration_label">预计用时（分钟）</string>
     <string name="confirm_duration_hint">例如 30 / 60 / 90 / 120</string>
+    <string name="confirm_default_duration">60</string>
     <string name="confirm_duration_error">预计用时应为 1–720 分钟</string>
     <string name="confirm_preferred_start_label">首选开始时间（可选）</string>
     <string name="confirm_preferred_start_hint">例如 2026-06-16 20:00</string>
@@ -186,14 +263,27 @@
     <string name="confirm_plan_start_reminder">在计划开始时提醒我</string>
     <string name="confirm_save">保存行动卡</string>
     <string name="confirm_deadline_error">截止时间格式应为 yyyy-MM-dd HH:mm</string>
+    <string name="confirm_deadline_inference_format">DDL = %1$s</string>
     <string name="confirm_save_error">保存学习行动卡失败</string>
     <string name="ask_question_hint">问小V一个学习任务问题</string>
     <string name="ask_send">发送</string>
+    <string name="ask_voice_start">语音</string>
+    <string name="ask_voice_stop">停止</string>
+    <string name="ask_voice_transcription_ready">语音已转成文字，请确认后发送</string>
+    <string name="ask_voice_transcription_failed">语音转写失败，请稍后重试</string>
+    <string name="asr_no_recording">没有可转写的录音</string>
+    <string name="asr_empty_transcript">语音转写结果为空，请重新录制</string>
+    <string name="asr_backend_unavailable">无法连接语音转写服务，请确认后端服务可用</string>
+    <string name="asr_request_failed">语音转写请求失败，HTTP %1$d</string>
     <string name="ask_error">小V暂时无法回答</string>
     <string name="ask_message_failed">发送失败，请检查网络后重试。</string>
     <string name="ask_retry">重试</string>
     <string name="ask_task_complete_error">完成任务失败，请稍后重试</string>
     <string name="ask_empty_message">还没有对话记录，问小V一个学习任务问题吧。</string>
+    <string name="ask_empty_title">从一个学习问题开始</string>
+    <string name="ask_empty_action">试试这个问题</string>
+    <string name="ask_empty_suggestion">帮我安排今天最该做的任务</string>
+    <string name="ask_error_title">对话暂时没有加载出来</string>
     <string name="ask_empty_question">请输入问题</string>
     <string name="ask_thinking">小V正在思考...</string>
     <string name="ask_clear">清空</string>
@@ -205,6 +295,8 @@
     <string name="permission_denied">未开启</string>
     <string name="auth_title">登录小V</string>
     <string name="auth_description">比赛账号仅用于验证身份，学习任务仍只保存在当前手机</string>
+    <string name="auth_form_title">验证学习身份</string>
+    <string name="auth_form_description">登录已有账号，或填写邀请码完成注册</string>
     <string name="auth_username_hint">用户名（3–32位字母、数字或下划线）</string>
     <string name="auth_password_hint">密码（至少8位）</string>
     <string name="auth_invite_hint">邀请码（仅注册时需要）</string>
@@ -241,15 +333,30 @@
     <string name="reminder_content_two_hours">「%1$s」还有2小时截止！</string>
     <string name="reminder_content_thirty_minutes">「%1$s」还有30分钟截止！</string>
     <string name="reminder_content_plan_start">「%1$s」已到计划开始时间</string>
-    <string name="mine_info_format">项目名称：%1$s
-当前版本：%2$s
-
-Demo说明：本版本用于演示通知输入、后端任务识别、确认保存、SQLite任务列表、Alarm提醒、小V问答和权限状态。
-
-通知权限：%3$s
-精确闹钟权限：%4$s
-
-当前能力：后端任务识别 / vivo OCR / vivo 短语音 ASR，远程小V问答，真实 AlarmManager 提醒调度。
-
-真机提示：请允许小V通知、精确闹钟、自启动和后台运行；手动“强行停止”应用后，Android 会阻止提醒，需重新打开应用。</string>
+    <!-- Shared UI copy for the XML design system and later page-by-page migration. -->
+    <string name="common_confirm">确认</string>
+    <string name="common_cancel">取消</string>
+    <string name="common_save">保存</string>
+    <string name="common_retry">重试</string>
+    <string name="common_loading">加载中…</string>
+    <string name="common_zero">0</string>
+    <string name="common_not_available">—</string>
+    <string name="common_back">返回</string>
+    <string name="empty_state_default_title">这里还没有内容</string>
+    <string name="empty_state_default_description">完成第一步后，相关内容会显示在这里。</string>
+    <string name="home_must_start_title">今日必须开始</string>
+    <string name="home_must_start_count_format">今日必须开始（%1$d）</string>
+    <string name="home_must_start_empty">暂无需要立即开始的任务，继续保持！</string>
+    <string name="home_due_soon_title">24 小时内截止</string>
+    <string name="home_due_soon_count_format">24 小时内截止（%1$d）</string>
+    <string name="home_due_soon_empty">未来 24 小时没有截止任务</string>
+    <string name="home_overdue_title">已逾期未完成</string>
+    <string name="home_overdue_count_format">已逾期未完成（%1$d）</string>
+    <string name="home_overdue_empty">暂无逾期任务，继续保持！</string>
+    <string name="home_week_overview">本周概览</string>
+    <string name="home_more_tasks_format">还有 %1$d 个任务</string>
+    <string name="confirm_materials_title">材料清单</string>
+    <string name="task_subtask_progress_format">子任务 %1$d/%2$d</string>
+    <string name="task_materials_label">材料：</string>
+    <string name="task_confidence_label">识别可信度</string>
 </resources>

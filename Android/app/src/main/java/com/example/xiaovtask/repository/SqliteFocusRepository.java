@@ -16,6 +16,8 @@ import com.example.xiaovtask.model.LearningActionCard;
 import com.example.xiaovtask.util.AppExecutors;
 import com.example.xiaovtask.util.FocusDurationCalculator;
 
+import java.util.List;
+
 /**
  * 以 SQLite 会话记录为专注事实源。Handler 仅在 UI 层刷新倒计时，不参与时长计算。
  */
@@ -70,6 +72,26 @@ public class SqliteFocusRepository implements FocusRepository {
                 reportError("getActiveFocusSession", exception, callback);
             } finally {
                 endTransactionSafely(db, transactionStarted);
+            }
+        });
+    }
+
+    @Override
+    public void getFocusHistory(AppCallback<List<FocusSession>> callback) {
+        appExecutors.mainThread(() -> callback.onResult(AppResult.loading()));
+        appExecutors.diskIO(() -> {
+            try {
+                List<FocusSession> sessions = focusSessionDao.queryAllSessions(
+                        dbHelper.getReadableDatabase()
+                );
+                appExecutors.mainThread(() -> callback.onResult(sessions.isEmpty()
+                        ? AppResult.empty(null)
+                        : AppResult.success(sessions)));
+            } catch (Exception exception) {
+                Log.e(AppConstants.TAG, "Focus operation failed: getFocusHistory", exception);
+                appExecutors.mainThread(() -> callback.onResult(
+                        AppResult.error("getFocusHistory failed", exception)
+                ));
             }
         });
     }

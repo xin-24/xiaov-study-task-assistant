@@ -130,10 +130,23 @@ public class ChatMessageAdapter extends RecyclerView.Adapter<ChatMessageAdapter.
         holder.messageText.setText(formatDisplayText(resolveDisplayText(holder.itemView, message)));
         bindRetryAction(holder, message, isUser);
         notifyWhenAssistantWraps(holder, message);
+        updateBubbleLayout(holder, isUser);
+    }
+
+    private void updateBubbleLayout(ChatMessageViewHolder holder, boolean isUser) {
+        int screenWidth = holder.itemView.getResources().getDisplayMetrics().widthPixels;
+        int responsiveMaxWidth = Math.round(screenWidth * 0.76f);
+        int absoluteMaxWidth = holder.itemView.getResources()
+                .getDimensionPixelSize(R.dimen.chat_bubble_max_width);
+        holder.messageText.setMaxWidth(Math.min(responsiveMaxWidth, absoluteMaxWidth));
 
         LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) holder.messageContentContainer.getLayoutParams();
-        params.setMarginStart(isUser ? dp(holder.itemView, 48) : 0);
-        params.setMarginEnd(isUser ? 0 : dp(holder.itemView, 12));
+        params.setMarginStart(isUser
+                ? holder.itemView.getResources().getDimensionPixelSize(R.dimen.spacing_48)
+                : 0);
+        params.setMarginEnd(isUser
+                ? 0
+                : holder.itemView.getResources().getDimensionPixelSize(R.dimen.spacing_12));
         holder.messageContentContainer.setLayoutParams(params);
     }
 
@@ -342,11 +355,6 @@ public class ChatMessageAdapter extends RecyclerView.Adapter<ChatMessageAdapter.
                 .replaceAll("(?m)^#{1,6}\\s*", "")
                 .replaceAll("(?m)^\\s*[-*]\\s+", "• ")
                 .replace("✔", "✓");
-    }
-
-    private int dp(View view, int value) {
-        float density = view.getResources().getDisplayMetrics().density;
-        return Math.round(value * density);
     }
 
     static class ChatMessageViewHolder extends RecyclerView.ViewHolder {

@@ -16,6 +16,7 @@ import com.example.xiaovtask.constant.AppConstants;
 import com.example.xiaovtask.di.ServiceLocator;
 import com.example.xiaovtask.model.AuthSession;
 import com.example.xiaovtask.ui.main.MainActivity;
+import com.example.xiaovtask.util.WindowInsetsUtil;
 
 public class AuthActivity extends ComponentActivity {
     private EditText usernameInput;
@@ -32,6 +33,7 @@ public class AuthActivity extends ComponentActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_auth);
+        WindowInsetsUtil.applySafeArea(this, findViewById(R.id.authRoot));
         bindViews();
         setupViewModel();
         setupActions();

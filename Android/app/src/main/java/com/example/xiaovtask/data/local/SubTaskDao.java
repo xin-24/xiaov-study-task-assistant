@@ -22,6 +22,10 @@ public class SubTaskDao {
         db.delete(DBHelper.TABLE_SUB_TASK, "card_id=?", new String[]{String.valueOf(cardId)});
     }
 
+    public int deleteAllSubTasks(SQLiteDatabase db) {
+        return db.delete(DBHelper.TABLE_SUB_TASK, null, null);
+    }
+
     public int updateSubtaskStatus(SQLiteDatabase db, long subtaskId, String status) {
         ContentValues values = new ContentValues();
         values.put("status", status);

@@ -1,7 +1,6 @@
 package com.example.xiaovtask.ui.confirm;
 
 import android.app.Fragment;
-import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.util.Log;
 import android.os.Bundle;
@@ -190,7 +189,7 @@ public class ConfirmFragment extends Fragment {
         subjectEditText.setText(args.getString(ARG_SUBJECT));
         deadlineEditText.setText(formatDeadline(args.getLong(ARG_DEADLINE)));
         reminderEditText.setText(String.valueOf(args.getInt(ARG_REMINDER_MINUTES)));
-        durationEditText.setText("60");
+        durationEditText.setText(R.string.confirm_default_duration);
         submitEntryEditText.setText(args.getString(ARG_SUBMIT_ENTRY));
         sourceText.setText(args.getString(ARG_RAW_TEXT));
         sourceTypeText.setText(getString(
@@ -496,23 +495,23 @@ public class ConfirmFragment extends Fragment {
         int bgColor;
         int textColor;
         if (confidence >= 0.8) {
-            label = "高置信";
-            bgColor = 0xFFE8F5E9; // 浅绿
-            textColor = 0xFF2E7D32; // 深绿
+            label = getString(R.string.confirm_confidence_high);
+            bgColor = getResources().getColor(R.color.color_success_soft);
+            textColor = getResources().getColor(R.color.color_success);
         } else if (confidence >= 0.5) {
-            label = "需确认";
-            bgColor = 0xFFFFF3E0; // 浅橙
-            textColor = 0xFFE65100; // 深橙
+            label = getString(R.string.confirm_confidence_review);
+            bgColor = getResources().getColor(R.color.color_warning_soft);
+            textColor = getResources().getColor(R.color.color_warning);
         } else {
-            label = "低置信";
-            bgColor = 0xFFFFEBEE; // 浅红
-            textColor = 0xFFC62828; // 深红
+            label = getString(R.string.confirm_confidence_low);
+            bgColor = getResources().getColor(R.color.color_danger_soft);
+            textColor = getResources().getColor(R.color.color_danger);
         }
         tagView.setText(label);
         tagView.setTextColor(textColor);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(bgColor);
-        bg.setCornerRadius(8f);
+        bg.setCornerRadius(getResources().getDimension(R.dimen.radius_pill));
         tagView.setBackground(bg);
         tagView.setVisibility(View.VISIBLE);
     }
@@ -567,7 +566,7 @@ public class ConfirmFragment extends Fragment {
     }
 
     private String buildAiInference(long deadline) {
-        return "DDL = " + formatDeadline(deadline);
+        return getString(R.string.confirm_deadline_inference_format, formatDeadline(deadline));
     }
 
     private String readFormattedValue(String value, String prefix) {

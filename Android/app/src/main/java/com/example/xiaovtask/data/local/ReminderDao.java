@@ -94,8 +94,30 @@ public class ReminderDao {
         return reminders;
     }
 
+    public List<Reminder> getAllReminders(SQLiteDatabase db) {
+        List<Reminder> reminders = new ArrayList<>();
+        try (Cursor cursor = db.query(
+                DBHelper.TABLE_REMINDER,
+                null,
+                null,
+                null,
+                null,
+                null,
+                "remind_time ASC"
+        )) {
+            while (cursor.moveToNext()) {
+                reminders.add(readReminder(cursor));
+            }
+        }
+        return reminders;
+    }
+
     public void deleteRemindersByCardId(SQLiteDatabase db, long cardId) {
         db.delete(DBHelper.TABLE_REMINDER, "card_id=?", new String[]{String.valueOf(cardId)});
+    }
+
+    public int deleteAllReminders(SQLiteDatabase db) {
+        return db.delete(DBHelper.TABLE_REMINDER, null, null);
     }
 
     private Reminder readReminder(Cursor cursor) {

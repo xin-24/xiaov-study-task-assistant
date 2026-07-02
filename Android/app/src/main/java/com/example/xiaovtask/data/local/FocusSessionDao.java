@@ -7,6 +7,9 @@ import android.database.sqlite.SQLiteDatabase;
 import com.example.xiaovtask.constant.FocusSessionStatus;
 import com.example.xiaovtask.model.FocusSession;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public class FocusSessionDao {
     public long insertSession(SQLiteDatabase db, FocusSession session) {
         ContentValues values = new ContentValues();
@@ -64,6 +67,24 @@ public class FocusSessionDao {
         }
     }
 
+    public List<FocusSession> queryAllSessions(SQLiteDatabase db) {
+        List<FocusSession> sessions = new ArrayList<>();
+        try (Cursor cursor = db.query(
+                DBHelper.TABLE_FOCUS_SESSION,
+                null,
+                null,
+                null,
+                null,
+                null,
+                "start_time DESC"
+        )) {
+            while (cursor.moveToNext()) {
+                sessions.add(readSession(cursor));
+            }
+        }
+        return sessions;
+    }
+
     public void pauseSession(SQLiteDatabase db, long sessionId, long pausedAt) {
         ContentValues values = new ContentValues();
         values.put("status", FocusSessionStatus.PAUSED);
@@ -99,6 +120,10 @@ public class FocusSessionDao {
 
     public void deleteSessionsByCardId(SQLiteDatabase db, long cardId) {
         db.delete(DBHelper.TABLE_FOCUS_SESSION, "card_id=?", new String[]{String.valueOf(cardId)});
+    }
+
+    public int deleteAllSessions(SQLiteDatabase db) {
+        return db.delete(DBHelper.TABLE_FOCUS_SESSION, null, null);
     }
 
     private FocusSession readSession(Cursor cursor) {

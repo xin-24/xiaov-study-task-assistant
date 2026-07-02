@@ -32,8 +32,10 @@ public class InputFragment extends Fragment {
     private Button analyzeButton;
     private Button uploadImageButton;
     private Button voiceInputButton;
+    private Button audioFileButton;
     private InputViewModel viewModel;
     private Observer<AppResult<RecognitionResult>> recognitionObserver;
+    private Observer<AppResult<Uri>> voiceRecordingObserver;
 
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
@@ -43,7 +45,8 @@ public class InputFragment extends Fragment {
         noticeEditText.setText(R.string.input_sample_notice);
         analyzeButton.setOnClickListener(button -> analyzeNotice());
         uploadImageButton.setOnClickListener(button -> openImagePicker());
-        voiceInputButton.setOnClickListener(button -> openAudioPicker());
+        voiceInputButton.setOnClickListener(button -> toggleVoiceRecording());
+        audioFileButton.setOnClickListener(button -> openAudioPicker());
         return view;
     }
 
@@ -67,8 +70,14 @@ public class InputFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        if (viewModel != null) {
+            viewModel.cancelVoiceRecording();
+        }
         if (viewModel != null && recognitionObserver != null) {
             viewModel.getRecognitionResult().removeObserver(recognitionObserver);
+        }
+        if (viewModel != null && voiceRecordingObserver != null) {
+            viewModel.getVoiceRecordingResult().removeObserver(voiceRecordingObserver);
         }
         super.onDestroyView();
     }
@@ -80,12 +89,18 @@ public class InputFragment extends Fragment {
         analyzeButton = view.findViewById(R.id.analyzeNoticeButton);
         uploadImageButton = view.findViewById(R.id.uploadNoticeImageButton);
         voiceInputButton = view.findViewById(R.id.voiceInputButton);
+        audioFileButton = view.findViewById(R.id.audioFileInputButton);
     }
 
     private void setupViewModel() {
-        viewModel = new InputViewModel(ServiceLocator.provideNoticeRepository());
+        viewModel = new InputViewModel(
+                ServiceLocator.provideNoticeRepository(),
+                ServiceLocator.provideVoiceRecorder()
+        );
         recognitionObserver = this::renderRecognitionResult;
         viewModel.getRecognitionResult().observeForever(recognitionObserver);
+        voiceRecordingObserver = this::renderVoiceRecordingResult;
+        viewModel.getVoiceRecordingResult().observeForever(voiceRecordingObserver);
     }
 
     private void analyzeNotice() {
@@ -114,6 +129,29 @@ public class InputFragment extends Fragment {
         );
     }
 
+    private void toggleVoiceRecording() {
+        if (viewModel.isRecording()) {
+            viewModel.stopVoiceRecording();
+            return;
+        }
+        if (!(getActivity() instanceof MainActivity)) {
+            showInputMessage(getString(R.string.voice_record_unavailable));
+            return;
+        }
+        voiceInputButton.setEnabled(false);
+        ((MainActivity) getActivity()).requestMicrophonePermission(granted -> {
+            if (!isAdded()) {
+                return;
+            }
+            voiceInputButton.setEnabled(true);
+            if (granted) {
+                viewModel.startVoiceRecording();
+            } else {
+                showInputMessage(getString(R.string.voice_record_permission_denied));
+            }
+        });
+    }
+
     private void persistImageReadPermission(Intent data, Uri imageUri) {
         if (getActivity() == null) {
             return;
@@ -135,21 +173,63 @@ public class InputFragment extends Fragment {
     private void renderRecognitionResult(AppResult<RecognitionResult> result) {
         if (result.getStatus() == AppResult.Status.LOADING) {
             progressBar.setVisibility(View.VISIBLE);
-            analyzeButton.setEnabled(false);
-            uploadImageButton.setEnabled(false);
-            voiceInputButton.setEnabled(false);
+            setInputActionsEnabled(false);
             messageText.setVisibility(View.GONE);
             return;
         }
         progressBar.setVisibility(View.GONE);
-        analyzeButton.setEnabled(true);
-        uploadImageButton.setEnabled(true);
-        voiceInputButton.setEnabled(true);
+        setInputActionsEnabled(true);
         if (result.getStatus() == AppResult.Status.SUCCESS) {
-            ((MainActivity) getActivity()).openConfirmPage(result.getData());
+            if (getActivity() instanceof MainActivity) {
+                ((MainActivity) getActivity()).openConfirmPage(result.getData());
+            }
             return;
         }
-        messageText.setText(result.getMessage() == null ? getString(R.string.input_analyze_error) : result.getMessage());
+        showInputMessage(result.getMessage() == null
+                ? getString(R.string.input_analyze_error)
+                : result.getMessage());
+    }
+
+    private void renderVoiceRecordingResult(AppResult<Uri> result) {
+        if (result.getStatus() == AppResult.Status.LOADING) {
+            progressBar.setVisibility(View.VISIBLE);
+            setInputActionsEnabled(false);
+            showInputMessage(getString(viewModel.isRecording()
+                    ? R.string.voice_record_finishing
+                    : R.string.voice_record_starting));
+            return;
+        }
+        if (result.getStatus() == AppResult.Status.STREAMING) {
+            progressBar.setVisibility(View.GONE);
+            analyzeButton.setEnabled(false);
+            uploadImageButton.setEnabled(false);
+            audioFileButton.setEnabled(false);
+            voiceInputButton.setEnabled(true);
+            voiceInputButton.setText(R.string.voice_record_stop);
+            showInputMessage(getString(R.string.voice_recording));
+            return;
+        }
+        progressBar.setVisibility(View.GONE);
+        setInputActionsEnabled(true);
+        if (result.getStatus() == AppResult.Status.ERROR) {
+            showInputMessage(result.getMessage() == null
+                    ? getString(R.string.voice_record_failed)
+                    : result.getMessage());
+        }
+    }
+
+    private void setInputActionsEnabled(boolean enabled) {
+        analyzeButton.setEnabled(enabled);
+        uploadImageButton.setEnabled(enabled);
+        audioFileButton.setEnabled(enabled);
+        voiceInputButton.setEnabled(enabled);
+        if (!viewModel.isRecording()) {
+            voiceInputButton.setText(R.string.voice_record_start);
+        }
+    }
+
+    private void showInputMessage(String message) {
+        messageText.setText(message);
         messageText.setVisibility(View.VISIBLE);
     }
 }

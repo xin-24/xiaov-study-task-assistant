@@ -1,5 +1,7 @@
 package com.example.xiaovtask.ui.ask;
 
+import android.net.Uri;
+
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
@@ -14,6 +16,9 @@ import com.example.xiaovtask.repository.ChatRepository;
 import com.example.xiaovtask.repository.ProactivePromptRepository;
 import com.example.xiaovtask.repository.TaskRepository;
 import com.example.xiaovtask.service.ask.AskVService;
+import com.example.xiaovtask.service.asr.AsrService;
+import com.example.xiaovtask.service.asr.VoiceRecorder;
+import com.example.xiaovtask.service.asr.VoiceRecordingSession;
 
 import java.util.List;
 
@@ -25,22 +30,30 @@ public class AskVViewModel {
     private final ChatRepository chatRepository;
     private final TaskRepository taskRepository;
     private final AskVService askVService;
+    private final AsrService asrService;
+    private final VoiceRecordingSession voiceRecordingSession;
     private final ProactivePromptRepository proactivePromptRepository;
     private final MutableLiveData<AppResult<List<ChatMessage>>> messageResult = new MutableLiveData<>();
     private final MutableLiveData<TaskAction> actionResult = new MutableLiveData<>();
     private final MutableLiveData<String> taskOperationResult = new MutableLiveData<>();
     private final MutableLiveData<AppResult<ProactivePrompt>> proactivePromptResult = new MutableLiveData<>();
+    private final MutableLiveData<AppResult<Uri>> voiceRecordingResult = new MutableLiveData<>();
+    private final MutableLiveData<AppResult<String>> voiceTranscriptionResult = new MutableLiveData<>();
 
     public AskVViewModel(
             ChatRepository chatRepository,
             TaskRepository taskRepository,
             AskVService askVService,
-            ProactivePromptRepository proactivePromptRepository
+            ProactivePromptRepository proactivePromptRepository,
+            AsrService asrService,
+            VoiceRecorder voiceRecorder
     ) {
         this.chatRepository = chatRepository;
         this.taskRepository = taskRepository;
         this.askVService = askVService;
         this.proactivePromptRepository = proactivePromptRepository;
+        this.asrService = asrService;
+        voiceRecordingSession = new VoiceRecordingSession(voiceRecorder);
     }
 
     public LiveData<AppResult<List<ChatMessage>>> getMessageResult() {
@@ -57,6 +70,14 @@ public class AskVViewModel {
 
     public LiveData<AppResult<ProactivePrompt>> getProactivePromptResult() {
         return proactivePromptResult;
+    }
+
+    public LiveData<AppResult<Uri>> getVoiceRecordingResult() {
+        return voiceRecordingResult;
+    }
+
+    public LiveData<AppResult<String>> getVoiceTranscriptionResult() {
+        return voiceTranscriptionResult;
     }
 
     public void loadMessages() {
@@ -88,6 +109,27 @@ public class AskVViewModel {
                 }
             }
         });
+    }
+
+    public void startVoiceRecording() {
+        voiceRecordingSession.start(result -> {
+            voiceRecordingResult.setValue(result);
+            if (result.getStatus() == AppResult.Status.SUCCESS && result.getData() != null) {
+                asrService.transcribe(result.getData(), voiceTranscriptionResult::setValue);
+            }
+        });
+    }
+
+    public void stopVoiceRecording() {
+        voiceRecordingSession.stop();
+    }
+
+    public void cancelVoiceRecording() {
+        voiceRecordingSession.cancel();
+    }
+
+    public boolean isRecording() {
+        return voiceRecordingSession.isRecording();
     }
 
     static boolean shouldParseTaskAction(String question) {

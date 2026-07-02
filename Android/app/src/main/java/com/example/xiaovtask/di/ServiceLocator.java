@@ -12,10 +12,12 @@ import com.example.xiaovtask.data.local.UserProfileDao;
 import com.example.xiaovtask.repository.ChatRepository;
 import com.example.xiaovtask.repository.AuthRepository;
 import com.example.xiaovtask.repository.DefaultAuthRepository;
+import com.example.xiaovtask.repository.DataManagementRepository;
 import com.example.xiaovtask.repository.FocusRepository;
 import com.example.xiaovtask.repository.NoticeRepository;
 import com.example.xiaovtask.repository.ReminderRepository;
 import com.example.xiaovtask.repository.SqliteChatRepository;
+import com.example.xiaovtask.repository.SqliteDataManagementRepository;
 import com.example.xiaovtask.repository.SqliteFocusRepository;
 import com.example.xiaovtask.repository.SqlitePlanningRepository;
 import com.example.xiaovtask.repository.SqliteTaskRepository;
@@ -36,6 +38,10 @@ import com.example.xiaovtask.service.ask.AskVService;
 import com.example.xiaovtask.service.ask.RemoteAskVService;
 import com.example.xiaovtask.service.ask.DefaultProactiveMessageGenerator;
 import com.example.xiaovtask.service.ask.ProactiveMessageGenerator;
+import com.example.xiaovtask.service.asr.AsrService;
+import com.example.xiaovtask.service.asr.PcmVoiceRecorder;
+import com.example.xiaovtask.service.asr.RemoteAsrService;
+import com.example.xiaovtask.service.asr.VoiceRecorder;
 import com.example.xiaovtask.service.focus.FocusTimerManager;
 import com.example.xiaovtask.service.planning.PlanningAdvisor;
 import com.example.xiaovtask.service.planning.LocalPlanManager;
@@ -70,6 +76,7 @@ public final class ServiceLocator {
     private static ReminderRepository reminderRepository;
     private static ChatRepository chatRepository;
     private static UserProfileRepository userProfileRepository;
+    private static DataManagementRepository dataManagementRepository;
     private static NoticeAnalyzer noticeAnalyzer;
     private static NoticeRepository noticeRepository;
     private static ReminderScheduler reminderScheduler;
@@ -84,6 +91,8 @@ public final class ServiceLocator {
     private static PlanManager planManager;
     private static ProactiveMessageGenerator proactiveMessageGenerator;
     private static FocusTimerManager focusTimerManager;
+    private static VoiceRecorder voiceRecorder;
+    private static AsrService asrService;
     private static boolean initialized;
 
     private ServiceLocator() {
@@ -230,6 +239,27 @@ public final class ServiceLocator {
         return askVService;
     }
 
+    public static synchronized VoiceRecorder provideVoiceRecorder() {
+        ensureInitialized();
+        if (voiceRecorder == null) {
+            voiceRecorder = new PcmVoiceRecorder(appContext, provideAppExecutors());
+        }
+        return voiceRecorder;
+    }
+
+    public static synchronized AsrService provideAsrService() {
+        ensureInitialized();
+        if (asrService == null) {
+            asrService = new RemoteAsrService(
+                    appContext,
+                    provideAppExecutors(),
+                    provideBackendUrlProvider(),
+                    provideAuthHeaderProvider()
+            );
+        }
+        return asrService;
+    }
+
     public static synchronized PlanningAdvisor providePlanningAdvisor() {
         ensureInitialized();
         if (planningAdvisor == null) {
@@ -281,6 +311,24 @@ public final class ServiceLocator {
             );
         }
         return userProfileRepository;
+    }
+
+    public static synchronized DataManagementRepository provideDataManagementRepository() {
+        ensureInitialized();
+        if (dataManagementRepository == null) {
+            dataManagementRepository = new SqliteDataManagementRepository(
+                    appContext,
+                    provideDBHelper(),
+                    provideTaskDao(),
+                    provideSubTaskDao(),
+                    provideReminderDao(),
+                    provideFocusSessionDao(),
+                    provideChatMessageDao(),
+                    provideReminderScheduler(),
+                    provideAppExecutors()
+            );
+        }
+        return dataManagementRepository;
     }
 
     public static synchronized AuthRepository provideAuthRepository() {

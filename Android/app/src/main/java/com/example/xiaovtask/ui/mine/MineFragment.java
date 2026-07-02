@@ -2,82 +2,294 @@ package com.example.xiaovtask.ui.mine;
 
 import android.app.AlertDialog;
 import android.app.Fragment;
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
+import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.Button;
+import android.widget.ProgressBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.core.content.ContextCompat;
 import androidx.lifecycle.Observer;
 
 import com.example.xiaovtask.R;
+import com.example.xiaovtask.common.AppResult;
+import com.example.xiaovtask.constant.AppConstants;
 import com.example.xiaovtask.di.ServiceLocator;
+import com.example.xiaovtask.model.ClearLearningDataResult;
+import com.example.xiaovtask.model.MineLearningStats;
+import com.example.xiaovtask.model.ReminderSettingsState;
 import com.example.xiaovtask.model.UserProfile;
+import com.example.xiaovtask.ui.main.MainActivity;
+
+import java.util.Locale;
 
 @SuppressWarnings("deprecation")
 public class MineFragment extends Fragment {
-    private TextView mineInfoText;
     private TextView profileAvatar;
     private TextView profileName;
     private TextView profileMajorGrade;
     private TextView profilePreference;
     private TextView profileNotes;
     private TextView profileEditBtn;
+    private TextView completionRateText;
+    private TextView completedTasksText;
+    private TextView focusMinutesText;
+    private TextView streakDaysText;
+    private TextView statsMessageText;
+    private TextView reminderStatusText;
+    private ProgressBar statsProgressBar;
+    private ProgressBar dataProgressBar;
+    private Button exportDataButton;
+    private Button clearDataButton;
+    private View reminderSettingsRow;
     private MineViewModel viewModel;
+    private ReminderSettingsState currentReminderSettings;
 
-    private Observer<String> mineObserver;
     private Observer<UserProfile> profileObserver;
     private Observer<String> saveMessageObserver;
     private Observer<String> errorMessageObserver;
+    private Observer<AppResult<MineLearningStats>> learningStatsObserver;
+    private Observer<ReminderSettingsState> reminderSettingsObserver;
+    private Observer<AppResult<Boolean>> exportObserver;
+    private Observer<AppResult<ClearLearningDataResult>> clearObserver;
 
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
         View view = inflater.inflate(R.layout.fragment_mine, container, false);
+        bindViews(view);
+        viewModel = new MineViewModel(ServiceLocator.provideAppContext());
+        setupObservers();
+        setupActions();
+        viewModel.loadProfile();
+        return view;
+    }
 
-        mineInfoText = view.findViewById(R.id.mineInfoText);
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (viewModel != null) {
+            viewModel.loadLearningStats();
+            viewModel.loadReminderSettings();
+        }
+    }
+
+    private void bindViews(View view) {
         profileAvatar = view.findViewById(R.id.profileAvatar);
         profileName = view.findViewById(R.id.profileName);
         profileMajorGrade = view.findViewById(R.id.profileMajorGrade);
         profilePreference = view.findViewById(R.id.profilePreference);
         profileNotes = view.findViewById(R.id.profileNotes);
         profileEditBtn = view.findViewById(R.id.profileEditBtn);
+        completionRateText = view.findViewById(R.id.mineCompletionRateText);
+        completedTasksText = view.findViewById(R.id.mineCompletedTasksText);
+        focusMinutesText = view.findViewById(R.id.mineFocusMinutesText);
+        streakDaysText = view.findViewById(R.id.mineStreakDaysText);
+        statsMessageText = view.findViewById(R.id.mineStatsMessageText);
+        reminderStatusText = view.findViewById(R.id.mineReminderStatusText);
+        statsProgressBar = view.findViewById(R.id.mineStatsProgressBar);
+        dataProgressBar = view.findViewById(R.id.mineDataProgressBar);
+        exportDataButton = view.findViewById(R.id.mineExportDataButton);
+        clearDataButton = view.findViewById(R.id.mineClearDataButton);
+        reminderSettingsRow = view.findViewById(R.id.mineReminderSettingsRow);
+    }
 
-        viewModel = new MineViewModel(ServiceLocator.provideAppContext());
-
-        // 系统信息
-        mineObserver = mineInfoText::setText;
-        viewModel.getMineInfo().observeForever(mineObserver);
-
-        // 用户档案
+    private void setupObservers() {
         profileObserver = this::updateProfileUI;
         viewModel.getProfileData().observeForever(profileObserver);
-
-        // 保存结果提示
         saveMessageObserver = message -> {
             if (message != null) {
                 Toast.makeText(getActivity(), message, Toast.LENGTH_SHORT).show();
             }
         };
         viewModel.getSaveMessage().observeForever(saveMessageObserver);
-
-        // 加载失败提示
         errorMessageObserver = message -> {
             if (message != null) {
                 Toast.makeText(getActivity(), message, Toast.LENGTH_SHORT).show();
             }
         };
         viewModel.getErrorMessage().observeForever(errorMessageObserver);
+        learningStatsObserver = this::renderLearningStats;
+        viewModel.getLearningStatsResult().observeForever(learningStatsObserver);
+        reminderSettingsObserver = this::renderReminderSettings;
+        viewModel.getReminderSettingsState().observeForever(reminderSettingsObserver);
+        exportObserver = this::renderExportResult;
+        viewModel.getExportResult().observeForever(exportObserver);
+        clearObserver = this::renderClearResult;
+        viewModel.getClearResult().observeForever(clearObserver);
+    }
 
-        // 编辑按钮
+    private void setupActions() {
         profileEditBtn.setOnClickListener(v -> showEditDialog());
+        reminderSettingsRow.setOnClickListener(v -> openReminderSettings());
+        exportDataButton.setOnClickListener(v -> launchExportDocument());
+        clearDataButton.setOnClickListener(v -> showClearDataDialog());
+    }
 
-        viewModel.loadInfo();
-        viewModel.loadProfile();
+    private void renderLearningStats(AppResult<MineLearningStats> result) {
+        boolean loading = result.getStatus() == AppResult.Status.LOADING;
+        statsProgressBar.setVisibility(loading ? View.VISIBLE : View.GONE);
+        if (loading) {
+            statsMessageText.setVisibility(View.GONE);
+            return;
+        }
+        if (result.getStatus() != AppResult.Status.SUCCESS || result.getData() == null) {
+            clearLearningStats();
+            statsMessageText.setText(result.getMessage() == null
+                    ? getString(R.string.mine_stats_load_error)
+                    : result.getMessage());
+            statsMessageText.setVisibility(View.VISIBLE);
+            return;
+        }
+        statsMessageText.setVisibility(View.GONE);
+        MineLearningStats stats = result.getData();
+        completionRateText.setText(getString(
+                R.string.mine_stats_percent_format,
+                stats.getCompletionRate()
+        ));
+        completedTasksText.setText(getString(
+                R.string.mine_stats_completed_format,
+                stats.getCompletedTasks(),
+                stats.getTotalTasks()
+        ));
+        focusMinutesText.setText(formatFocusMinutes(stats.getFocusMinutes()));
+        streakDaysText.setText(getString(
+                R.string.mine_stats_streak_format,
+                stats.getStreakDays()
+        ));
+    }
 
-        return view;
+    private void clearLearningStats() {
+        completionRateText.setText(R.string.common_not_available);
+        completedTasksText.setText(R.string.common_not_available);
+        focusMinutesText.setText(R.string.common_not_available);
+        streakDaysText.setText(R.string.common_not_available);
+    }
+
+    private String formatFocusMinutes(int totalMinutes) {
+        if (totalMinutes < 60) {
+            return getString(R.string.mine_stats_focus_minutes_format, totalMinutes);
+        }
+        return getString(
+                R.string.mine_stats_focus_hours_format,
+                totalMinutes / 60,
+                totalMinutes % 60
+        );
+    }
+
+    private void renderReminderSettings(ReminderSettingsState state) {
+        currentReminderSettings = state;
+        boolean ready = state != null && state.isReady();
+        reminderStatusText.setText(ready
+                ? R.string.mine_reminder_ready
+                : R.string.mine_reminder_needs_setup);
+        reminderStatusText.setTextColor(ContextCompat.getColor(
+                getActivity(),
+                ready ? R.color.color_success : R.color.color_warning
+        ));
+        reminderStatusText.setBackgroundResource(ready
+                ? R.drawable.bg_chip_success
+                : R.drawable.bg_chip_warning);
+    }
+
+    private void openReminderSettings() {
+        if (currentReminderSettings == null) {
+            viewModel.loadReminderSettings();
+            return;
+        }
+        if (currentReminderSettings.isReady()) {
+            Toast.makeText(
+                    getActivity(),
+                    R.string.mine_reminder_all_ready,
+                    Toast.LENGTH_SHORT
+            ).show();
+            return;
+        }
+        if (getActivity() instanceof MainActivity) {
+            ((MainActivity) getActivity()).requestReminderPermission(
+                    currentReminderSettings.getPermissionToRequest()
+            );
+        }
+    }
+
+    private void launchExportDocument() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, getString(R.string.mine_export_file_name));
+        try {
+            startActivityForResult(intent, AppConstants.REQUEST_EXPORT_LEARNING_DATA);
+        } catch (Exception exception) {
+            Log.e(AppConstants.TAG, "Unable to open export document picker", exception);
+            Toast.makeText(getActivity(), R.string.mine_export_error, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    public void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != AppConstants.REQUEST_EXPORT_LEARNING_DATA
+                || resultCode != Activity.RESULT_OK
+                || data == null) {
+            return;
+        }
+        Uri destination = data.getData();
+        if (destination != null) {
+            viewModel.exportLearningData(destination);
+        }
+    }
+
+    private void showClearDataDialog() {
+        if (getActivity() == null) {
+            return;
+        }
+        new AlertDialog.Builder(getActivity())
+                .setTitle(R.string.mine_clear_title)
+                .setMessage(R.string.mine_clear_message)
+                .setNegativeButton(R.string.common_cancel, null)
+                .setPositiveButton(
+                        R.string.mine_clear_confirm,
+                        (dialog, which) -> viewModel.clearLearningData()
+                )
+                .show();
+    }
+
+    private void renderExportResult(AppResult<Boolean> result) {
+        boolean loading = result.getStatus() == AppResult.Status.LOADING;
+        setDataOperationLoading(loading);
+        if (loading) {
+            return;
+        }
+        int messageRes = result.getStatus() == AppResult.Status.SUCCESS
+                ? R.string.mine_export_success
+                : R.string.mine_export_error;
+        Toast.makeText(getActivity(), messageRes, Toast.LENGTH_SHORT).show();
+    }
+
+    private void renderClearResult(AppResult<ClearLearningDataResult> result) {
+        boolean loading = result.getStatus() == AppResult.Status.LOADING;
+        setDataOperationLoading(loading);
+        if (loading) {
+            return;
+        }
+        String message = result.getStatus() == AppResult.Status.SUCCESS && result.getData() != null
+                ? result.getData().getMessage()
+                : getString(R.string.mine_clear_error);
+        Toast.makeText(getActivity(), message, Toast.LENGTH_SHORT).show();
+    }
+
+    private void setDataOperationLoading(boolean loading) {
+        dataProgressBar.setVisibility(loading ? View.VISIBLE : View.GONE);
+        exportDataButton.setEnabled(!loading);
+        clearDataButton.setEnabled(!loading);
     }
 
     /**
@@ -86,7 +298,7 @@ public class MineFragment extends Fragment {
     private void updateProfileUI(UserProfile profile) {
         if (profile == null) {
             // 空状态：未填写
-            profileAvatar.setText("?");
+            profileAvatar.setText(R.string.mine_avatar_placeholder);
             profileName.setText(R.string.mine_profile_empty_name);
             profileMajorGrade.setText(R.string.mine_profile_empty_major_grade);
             profilePreference.setText(R.string.mine_profile_empty_preference);
@@ -97,9 +309,9 @@ public class MineFragment extends Fragment {
         // 头像字母
         String name = profile.getName();
         if (name != null && !name.isEmpty()) {
-            profileAvatar.setText(name.substring(0, 1).toUpperCase());
+            profileAvatar.setText(name.substring(0, 1).toUpperCase(Locale.getDefault()));
         } else {
-            profileAvatar.setText("?");
+            profileAvatar.setText(R.string.mine_avatar_placeholder);
         }
 
         // 名字
@@ -218,9 +430,6 @@ public class MineFragment extends Fragment {
     @Override
     public void onDestroyView() {
         if (viewModel != null) {
-            if (mineObserver != null) {
-                viewModel.getMineInfo().removeObserver(mineObserver);
-            }
             if (profileObserver != null) {
                 viewModel.getProfileData().removeObserver(profileObserver);
             }
@@ -229,6 +438,18 @@ public class MineFragment extends Fragment {
             }
             if (errorMessageObserver != null) {
                 viewModel.getErrorMessage().removeObserver(errorMessageObserver);
+            }
+            if (learningStatsObserver != null) {
+                viewModel.getLearningStatsResult().removeObserver(learningStatsObserver);
+            }
+            if (reminderSettingsObserver != null) {
+                viewModel.getReminderSettingsState().removeObserver(reminderSettingsObserver);
+            }
+            if (exportObserver != null) {
+                viewModel.getExportResult().removeObserver(exportObserver);
+            }
+            if (clearObserver != null) {
+                viewModel.getClearResult().removeObserver(clearObserver);
             }
         }
         super.onDestroyView();

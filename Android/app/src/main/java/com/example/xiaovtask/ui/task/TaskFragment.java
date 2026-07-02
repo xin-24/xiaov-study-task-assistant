@@ -1,19 +1,21 @@
 package com.example.xiaovtask.ui.task;
 
+import android.animation.Animator;
 import android.app.AlertDialog;
 import android.app.Fragment;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.core.content.ContextCompat;
 import androidx.lifecycle.Observer;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -29,13 +31,17 @@ import com.example.xiaovtask.model.FocusTimerState;
 import com.example.xiaovtask.model.LearningActionCard;
 import com.example.xiaovtask.model.SubTask;
 import com.example.xiaovtask.ui.main.MainActivity;
+import com.example.xiaovtask.util.LoadingAnimationUtil;
 
 import java.util.List;
 
 @SuppressWarnings("deprecation")
 public class TaskFragment extends Fragment {
     private RecyclerView taskRecyclerView;
-    private ProgressBar loadingProgress;
+    private View loadingState;
+    private View emptyState;
+    private TextView emptyTitleText;
+    private Button emptyActionButton;
     private TextView messageText;
     private TextView allTab;
     private TextView todoTab;
@@ -51,6 +57,7 @@ public class TaskFragment extends Fragment {
     private AlertDialog focusDialog;
     private TextView focusTimeText;
     private FocusTimerState currentFocusTimerState;
+    private Animator loadingAnimator;
 
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
@@ -80,12 +87,16 @@ public class TaskFragment extends Fragment {
             taskViewModel.detachFocusTimer();
         }
         dismissFocusDialog();
+        stopLoadingAnimation();
         super.onDestroyView();
     }
 
     private void bindViews(View view) {
         taskRecyclerView = view.findViewById(R.id.taskRecyclerView);
-        loadingProgress = view.findViewById(R.id.taskLoadingProgress);
+        loadingState = view.findViewById(R.id.taskLoadingState);
+        emptyState = view.findViewById(R.id.taskEmptyState);
+        emptyTitleText = view.findViewById(R.id.taskEmptyTitleText);
+        emptyActionButton = view.findViewById(R.id.taskEmptyActionButton);
         messageText = view.findViewById(R.id.taskMessageText);
         allTab = view.findViewById(R.id.taskTabAll);
         todoTab = view.findViewById(R.id.taskTabTodo);
@@ -130,11 +141,7 @@ public class TaskFragment extends Fragment {
         });
         taskRecyclerView.setLayoutManager(new LinearLayoutManager(getActivity()));
         taskRecyclerView.setAdapter(taskAdapter);
-        createFromNoticeButton.setOnClickListener(view -> {
-            if (getActivity() instanceof MainActivity) {
-                ((MainActivity) getActivity()).openInputPage();
-            }
-        });
+        createFromNoticeButton.setOnClickListener(view -> openInputPage());
     }
 
     private void setupViewModel() {
@@ -176,9 +183,12 @@ public class TaskFragment extends Fragment {
     private void updateTab(TextView tab, boolean selected) {
         tab.setSelected(selected);
         tab.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
-        tab.setTextColor(getActivity().getColor(selected ? R.color.primary : R.color.text_secondary));
+        tab.setTextColor(ContextCompat.getColor(
+                getActivity(),
+                selected ? R.color.color_primary : R.color.color_text_secondary
+        ));
         if (selected) {
-            tab.setBackgroundResource(R.drawable.bg_chip_blue);
+            tab.setBackgroundResource(R.drawable.bg_task_tab_selected);
         } else {
             tab.setBackground(null);
         }
@@ -194,30 +204,68 @@ public class TaskFragment extends Fragment {
             return;
         }
         if (result.getStatus() == AppResult.Status.EMPTY) {
-            showMessage(result.getMessage());
+            showState(
+                    R.string.task_empty_title,
+                    result.getMessage() == null
+                            ? getString(R.string.task_empty_description)
+                            : result.getMessage(),
+                    R.string.task_empty_action,
+                    view -> openInputPage()
+            );
             return;
         }
-        showMessage(getString(R.string.task_list_error));
+        showState(
+                R.string.task_error_title,
+                result.getMessage() == null
+                        ? getString(R.string.task_list_error)
+                        : result.getMessage(),
+                R.string.task_retry,
+                view -> taskViewModel.loadTasks()
+        );
     }
 
     private void showLoading() {
-        loadingProgress.setVisibility(View.VISIBLE);
+        loadingState.setVisibility(View.VISIBLE);
         taskRecyclerView.setVisibility(View.GONE);
-        messageText.setVisibility(View.GONE);
+        emptyState.setVisibility(View.GONE);
+        if (loadingAnimator == null) {
+            loadingAnimator = LoadingAnimationUtil.startPulse(loadingState);
+        }
     }
 
     private void showTasks(List<LearningActionCard> tasks) {
-        loadingProgress.setVisibility(View.GONE);
-        messageText.setVisibility(View.GONE);
+        stopLoadingAnimation();
+        loadingState.setVisibility(View.GONE);
+        emptyState.setVisibility(View.GONE);
         taskRecyclerView.setVisibility(View.VISIBLE);
         taskAdapter.submitTasks(tasks);
     }
 
-    private void showMessage(String message) {
-        loadingProgress.setVisibility(View.GONE);
+    private void showState(
+            int titleResId,
+            String message,
+            int actionResId,
+            View.OnClickListener actionListener
+    ) {
+        stopLoadingAnimation();
+        loadingState.setVisibility(View.GONE);
         taskRecyclerView.setVisibility(View.GONE);
-        messageText.setVisibility(View.VISIBLE);
+        emptyState.setVisibility(View.VISIBLE);
+        emptyTitleText.setText(titleResId);
         messageText.setText(message);
+        emptyActionButton.setText(actionResId);
+        emptyActionButton.setOnClickListener(actionListener);
+    }
+
+    private void stopLoadingAnimation() {
+        LoadingAnimationUtil.stopPulse(loadingAnimator, loadingState);
+        loadingAnimator = null;
+    }
+
+    private void openInputPage() {
+        if (getActivity() instanceof MainActivity) {
+            ((MainActivity) getActivity()).openInputPage();
+        }
     }
 
     private void renderActionResult(AppResult<DeleteCardResult> result) {
@@ -278,12 +326,15 @@ public class TaskFragment extends Fragment {
         LinearLayout content = new LinearLayout(getActivity());
         content.setOrientation(LinearLayout.VERTICAL);
         content.setGravity(Gravity.CENTER);
-        int padding = (int) (24 * getResources().getDisplayMetrics().density);
+        int padding = getResources().getDimensionPixelSize(R.dimen.spacing_24);
         content.setPadding(padding, padding, padding, padding);
         focusTimeText = new TextView(getActivity());
         focusTimeText.setGravity(Gravity.CENTER);
-        focusTimeText.setTextColor(getActivity().getColor(R.color.primary));
-        focusTimeText.setTextSize(34);
+        focusTimeText.setTextColor(ContextCompat.getColor(getActivity(), R.color.color_primary));
+        focusTimeText.setTextSize(
+                TypedValue.COMPLEX_UNIT_PX,
+                getResources().getDimension(R.dimen.text_size_focus_timer)
+        );
         focusTimeText.setTypeface(null, Typeface.BOLD);
         content.addView(focusTimeText, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
