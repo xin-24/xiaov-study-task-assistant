@@ -985,7 +985,8 @@ MineViewModel 中的系统信息能力暂时保留，避免把单纯 UI 调整�
 
 ## 修改了哪些文件
 
-- `backend/app/services/task_action_service.py`
+- `backend/app/services/task_action_service.py`、`backend/app/api/chat.py`
+- `backend/tests/test_chat.py`
 - `backend/tests/test_task_action.py`
 - `docs/dev-log.md`、`docs/interview-notes.md`
 
@@ -1092,3 +1093,800 @@ MineViewModel 中的系统信息能力暂时保留，避免把单纯 UI 调整�
 - 使用新版本替换旧容器时继续挂载现有 `xiaov-backend-data` 卷，不要删除账号数据。
 - 发布前应先提交并打 Git tag，让镜像版本可以与源码快照一一对应。
 - 如变为多台服务器或频繁发布，再迁移到私有镜像仓库和自动发布流水线。
+
+# 小V自然语言学习执行计划 FC（2026-07-02）
+
+## 修改了哪些文件
+
+- `backend/app/services/task_action_service.py`
+- `backend/app/api/task_action.py`
+- `backend/tests/test_task_action.py`
+- `Android/app/src/main/java/com/example/xiaovtask/model/TaskAction.java`
+- `Android/app/src/main/java/com/example/xiaovtask/model/TaskExecutionPlan.java`
+- `Android/app/src/main/java/com/example/xiaovtask/model/PlanTaskResult.java`
+- `Android/app/src/main/java/com/example/xiaovtask/data/local/TaskDao.java`
+- `Android/app/src/main/java/com/example/xiaovtask/data/local/SubTaskDao.java`
+- `Android/app/src/main/java/com/example/xiaovtask/data/local/ReminderDao.java`
+- `Android/app/src/main/java/com/example/xiaovtask/repository/TaskRepository.java`
+- `Android/app/src/main/java/com/example/xiaovtask/repository/SqliteTaskRepository.java`
+- `Android/app/src/main/java/com/example/xiaovtask/service/ask/RemoteAskVService.java`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/ask/AskVViewModel.java`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/ask/AskVFragment.java`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/task/TaskAdapter.java`
+- `Android/app/src/main/java/com/example/xiaovtask/util/NotificationUtil.java`
+- `Android/app/src/main/res/values/strings.xml`
+- `Android/app/src/test/java/com/example/xiaovtask/ui/ask/AskVViewModelTest.java`
+- `Android/app/src/test/java/com/example/xiaovtask/model/TaskExecutionPlanTest.java`
+- `docs/dev-log.md`、`docs/interview-notes.md`
+
+## 核心实现流程
+
+1. 后端在现有 vivo `<APIs>` 协议中增加 `plan_task_execution`，要求模型输出明确任务、1至6个执行步骤、计划开始时间、专注时长和提醒提前量。
+2. Android 上报设备当前毫秒值；模型只输出 `yyyy-MM-dd HH:mm`，后端按 Asia/Shanghai 确定性转成毫秒，避免让模型做13位大整数运算。
+3. 后端严格校验子任务数量、时间格式、专注时长、提醒范围和过期提醒；Android Repository 在真正写入前再次做业务边界校验。
+4. 用户在小V页看到包含时间、时长、提醒和步骤的确认卡，只有点击确认后才调用 Repository。
+5. `diskIO` 单线程事务更新计划时段，保留已完成子任务并替换未完成步骤，删除旧计划提醒记录并写入新提醒。
+6. 事务成功后才在后台取消旧 Alarm，然后执行 `checkAvailability()` 和新 Alarm 调度；系统提醒失败时仍返回数据已落库的 `SUCCESS(PlanTaskResult)`。
+7. 任务页优先展示真实计划开始时间和时长，计划提醒通知根据提前分钟数显示准确文案。
+
+## 为什么这样设计
+
+这个功能的价值不是再增加一个 CRUD 命令，而是让大模型把自然语言转成可确认、可持久化、可触发系统提醒的学习行动。模型只负责语义理解和结构化参数，时间转换、冲突检测、SQLite 事务、Alarm 调度和最终授权都由确定性代码完成，使演示效果和真实安全性同时成立。
+
+## 如何测试
+
+1. 后端新增 `plan_task_execution` 正常解析、提醒时间已过和非法时长用例，执行 `.venv/bin/python -m pytest -q`，50项全部通过，只有1条已知 TestClient 弃用警告。
+2. Android 新增 FC 关键词路由和计划时间计算测试，执行 `./gradlew testDebugUnitTest`，构建与单元测试全部通过。
+3. 手工验收可使用：“把高数作业拆成三步，今晚七点开始，每轮25分钟，提前10分钟提醒我”；确认后检查任务页计划、子任务和到时通知。
+4. 再建立一个时段重叠的任务，验证 Repository 返回冲突任务名且不修改数据库。
+
+## 遇到问题如何优化
+
+初始方案让模型直接输出 Unix 毫秒，但相对时间需要对13位整数做算术，容易产生格式正确却时间错误的结果。最终改为模型输出人类可阅读的本地时间，后端负责时区转换和过期校验。另外，重新规划不直接删除已完成步骤，避免 AI 覆盖用户的真实学习进度。
+
+## 后续优化点
+
+- 向 FC 请求加入稳定任务 ID 和候选列表，同名任务时由 UI 消歧。
+- 在确认卡阶段就展示冲突和可选时段，而不是确认后才报告冲突。
+- 支持多个专注时段和步骤级排程，不只保存一个计划开始时间。
+- 继续按同一执行框架增加 `create_task_from_chat`、`reschedule_task` 和 `start_focus_session`。
+
+# 小V聊天新建学习任务 FC（2026-07-02）
+
+## 修改了哪些文件
+
+- `backend/app/services/task_action_service.py`、`backend/app/api/task_action.py`、`backend/tests/test_task_action.py`
+- `Android/app/src/main/java/com/example/xiaovtask/constant/AppConstants.java`
+- `Android/app/src/main/java/com/example/xiaovtask/model/TaskAction.java`
+- `Android/app/src/main/java/com/example/xiaovtask/service/ask/ChatTaskCardFactory.java`
+- `Android/app/src/main/java/com/example/xiaovtask/service/ask/RemoteAskVService.java`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/ask/AskVViewModel.java`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/ask/AskVFragment.java`
+- `Android/app/src/main/java/com/example/xiaovtask/util/NotificationUtil.java`
+- `Android/app/src/main/res/values/strings.xml`
+- `Android/app/src/test/java/com/example/xiaovtask/service/ask/ChatTaskCardFactoryTest.java`
+- `Android/app/src/test/java/com/example/xiaovtask/ui/ask/AskVViewModelTest.java`
+- `docs/dev-log.md`、`docs/interview-notes.md`
+
+## 核心实现流程
+
+1. vivo FC 新增 `create_task_from_chat`，输出标题、课程、Asia/Shanghai 截止时间、1至6个子任务、预计用时和提醒提前量。
+2. 后端将 `yyyy-MM-dd HH:mm` 确定性转换为毫秒，并拒绝过期提醒、超范围时长和非法子任务。
+3. Android 显示完整新建确认卡；确认后由纯计算 `ChatTaskCardFactory` 构建 `LearningActionCard`/`SubTask`/`Reminder`。
+4. ViewModel 复用 `TaskRepository.saveLearningCard()`，不另造数据库和 Alarm 流程；任务事务成功后再后台设置系统提醒。
+5. 通知权限或 Alarm 失败时任务仍保存成功，UI 单独请求权限并提示提醒未设置。
+
+## 为什么这样设计
+
+聊天新建和 OCR 确认页的入口不同，但最终都应进入同一个 Repository 事务与提醒流程。`ChatTaskCardFactory` 只负责结构转换和边界校验，不做 IO；真正保存和系统服务编排继续交给 `TaskRepository`，因此没有产生第二套 mock 架构。
+
+## 如何测试
+
+1. 后端增加正常新建和提醒已过用例，`tests/test_task_action.py` 11项通过。
+2. Android 增加行动卡/子任务/提醒构建与过期拒绝用例，`./gradlew testDebugUnitTest` 通过。
+3. 手工可使用“帮我建个任务，周三晚上八点交操作系统报告，提前一天提醒”，确认任务页和系统提醒。
+
+## 遇到问题如何优化
+
+不能为聊天新建直接复制 SQL 或 Alarm 调度，否则会造成两套一致性规则。本次只新增可测试的卡片工厂，最后复用已验证的 `saveLearningCard()`。
+
+## 后续优化点
+
+- 支持新建前的同标题候选提醒，避免重复任务。
+- 在确认卡中允许用户微调字段，再进入保存流程。
+- 增加截止时到达时的任务状态检查和提交引导。
+
+# 小V聊天启动专注会话 FC（2026-07-02）
+
+## 修改了哪些文件
+
+- `backend/app/services/task_action_service.py`、`backend/tests/test_task_action.py`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/ask/AskVViewModel.java`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/ask/AskVFragment.java`
+- `Android/app/src/main/res/values/strings.xml`
+- `Android/app/src/test/java/com/example/xiaovtask/ui/ask/AskVViewModelTest.java`
+- `docs/dev-log.md`、`docs/interview-notes.md`
+
+## 核心实现流程
+
+1. vivo FC 新增 `start_focus_session(target_task, duration_minutes)`，仅在用户明确要专注、番茄钟、计时或指定持续时长时调用。
+2. Android 继续用本地任务快照匹配真实任务，并展示任务名与专注分钟数的二次确认。
+3. 确认后 ViewModel 调用现有 `FocusRepository.startFocusSession()`，SQLite 事务会检查活跃会话、任务状态和截止时间，并在需要时把任务从 TODO 更新为 DOING。
+4. 会话成功后自动打开任务页；`TaskFragment` 使用标准异步恢复活跃会话，`FocusTimerManager` 接管每秒 UI 倒计时。
+
+## 为什么这样设计
+
+小V页不自己创建倒计时器，否则页面切换后会产生两个计时事实源。FC 只启动已有的持久化专注会话，然后导航到原任务页恢复；真实剩余时间依然由数据库时间戳计算，Handler 只负责界面刷新。
+
+## 如何测试
+
+1. 后端增加正常25分钟专注和非法0分钟数用例，`tests/test_task_action.py` 13项通过。
+2. Android 关键词测试覆盖“现在专注高数作业25分钟”，`./gradlew testDebugUnitTest` 构建与全部单元测试通过。
+3. 手工验收应确认：开始后自动进入任务页、弹出指定时长倒计时，同时再启动一次时显示已有活跃会话错误。
+
+## 遇到问题如何优化
+
+`start_task` 和 `start_focus_session` 都可能匹配“开始做”。提示词明确区分：只有专注/番茄钟/计时/持续分钟语义才启动会话，否则只更新任务状态。
+
+## 后续优化点
+
+- 让确认卡展示当前子任务，可选择本次专注的具体步骤。
+- 专注完成后让小V生成简短回顾，但完成判定仍以本地会话为准。
+
+# 图片上传直接打开手机相册（2026-07-03）
+
+## 修改了哪些文件
+
+- `Android/app/src/main/java/com/example/xiaovtask/ui/input/InputFragment.java`
+- `docs/dev-log.md`、`docs/interview-notes.md`
+
+## 核心实现流程
+
+1. 用户点击上传图片后，Android 13 及以上使用系统 Photo Picker。
+2. Android 7–12 使用指向 `MediaStore.Images` 的 `ACTION_PICK`，直接进入图片相册。
+3. 选中图片后继续通过原有 URI 流程调用 `InputViewModel.analyzeNoticeImage()`，上传和 OCR 分析无需改动。
+4. 仅在 URI 提供方明确授予可持久化权限时调用 `takePersistableUriPermission()`。
+
+## 为什么这样设计
+
+`ACTION_OPEN_DOCUMENT` 面向通用文档，因此系统界面容易默认打开“下载内容”。Photo Picker/`ACTION_PICK` 表达的是选择照片，更符合用户预期，并且借助单个 URI 临时授权即可读取，不需要申请整个相册的存储权限。
+
+## 如何测试
+
+1. 执行 `./gradlew testDebugUnitTest` 检查 Android 编译和现有单元测试。
+2. 在 Android 13+ 设备点击“上传通知图片”，确认打开系统照片选择器。
+3. 在 Android 7–12 设备执行同样操作，确认进入手机相册而非下载文档页，选图后可正常进入识别确认页。
+
+## 遇到问题如何优化
+
+Photo Picker 和旧版相册返回的 URI 通常只有临时读权限，不支持持久化授权。因此在调用持久化 API 前检查 `FLAG_GRANT_PERSISTABLE_URI_PERMISSION`，避免依赖异常兜底。
+
+## 后续优化点
+
+- 将旧的 `startActivityForResult()` 迁移为 AndroidX Activity Result API，进一步改善生命周期处理。
+- 增加选图后的缩略图预览和上传前取消入口。
+
+# 按住说话语音转写（2026-07-03）
+
+## 修改了哪些文件
+
+- `Android/app/src/main/java/com/example/xiaovtask/ui/HoldToTalkTouchController.java`
+- `Android/app/src/main/java/com/example/xiaovtask/service/asr/VoiceRecordingSession.java`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/input/InputFragment.java`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/ask/AskVFragment.java`
+- `Android/app/src/main/res/layout/fragment_input.xml`、`fragment_ask_v.xml`
+- `Android/app/src/main/res/values/strings.xml`、`dimens.xml`
+- `Android/app/src/test/java/com/example/xiaovtask/service/asr/VoiceRecordingSessionTest.java`
+- `docs/dev-log.md`、`docs/interview-notes.md`
+
+## 核心实现流程
+
+1. 通知录入页和小V聊天页共用 `HoldToTalkTouchController`，将 DOWN/MOVE/UP/CANCEL 触摸序列转为开始、上滑取消和松开识别事件。
+2. 按下后立即开始录音、触发触感并每秒显示时长；上滑72dp后切换为红色“松开取消”，滑回可恢复“松开识别”。
+3. 正常松手调用 `stopVoiceRecording()` 并进入转写；取消或页面销毁调用 `cancelVoiceRecording()`，删除本次录音且不调用 ASR。
+4. 首次缺少麦克风权限时由 UI 层请求权限，授权后要求用户重新按住，不在权限弹窗结束后自动偷录。
+5. `VoiceRecordingSession` 允许在底层尚处于启动阶段时接受停止请求，并用会话代次号隔离取消录音的迟到回调。
+
+## 为什么这样设计
+
+触摸手势属于 UI 交互，所以共用控制器只产生事件，不持有 Activity、不读写文件也不调用 ASR。录音文件和线程仍由已有 `PcmVoiceRecorder` 负责，页面只通过 ViewModel 转发开始/停止/取消。这样两个页面的触摸语义一致，又没有把麦克风 IO 放到主线程。
+
+## 如何测试
+
+1. 执行 `./gradlew testDebugUnitTest`，验证 Android 编译和全部单元测试。
+2. 单元测试覆盖正常开始/停止、启动阶段快速松手、取消后忽略旧回调，以及旧回调不能污染下一次会话。
+3. 手工在两个页面验收：按住说话后松手应只转写本次录音；上滑后松手应显示已取消且不产生转写。
+4. 清除麦克风权限后再按住，验证授权弹窗结束后不会自动开始录音。
+
+## 遇到问题如何优化
+
+单纯将 `setOnClickListener` 改为 `setOnTouchListener` 会留下两个问题：录音准备期快速松手时，旧 `stop()` 因 `recording=false` 直接返回；取消后旧录音的异步结果还可能进入新会话。本次通过以 `active` 作为停止条件、停止期忽略迟到 `STREAMING`、以及 generation token 一并解决。
+
+## 后续优化点
+
+- 从 PCM 数据计算 RMS 音量，在按住时显示实时音量波形。
+- 为 TalkBack 用户提供可选的“点击开始/再次点击结束”无障碍模式。
+- 增加 UI 自动化测试，用真实 MotionEvent 验证上滑阈值和视觉状态。
+
+# DDL到点提醒与首页分钟自刷新（2026-07-03）
+
+## 修改了哪些文件
+
+- `Android/app/src/main/java/com/example/xiaovtask/ui/confirm/ConfirmViewModel.java`
+- `Android/app/src/main/java/com/example/xiaovtask/service/ask/ChatTaskCardFactory.java`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/home/HomeFragment.java`
+- `Android/app/src/test/java/com/example/xiaovtask/service/ask/ChatTaskCardFactoryTest.java`
+- `docs/demo-acceptance-checklist.md`
+
+## 核心实现流程
+
+1. 确认页与聊天新建任务都在提前提醒之外必定保存 `AT_DEADLINE` 提醒。
+2. 提醒仍由 TaskRepository 在事务落库后于后台调用 AlarmManager 注册。
+3. 首页在 `onResume()` 加载并对齐下一个整分钟边界，每分钟通过 ViewModel/Repository 重新计算剩余时间与状态。
+4. `onPause()` 和 `onDestroyView()` 移除 Handler 任务。
+
+## 为什么这样设计
+
+DDL提醒是不能被提前提醒替代的最终保底。首页只需分钟精度，对齐分钟刷新能保证文案正确，又不会每秒读取 SQLite；Handler 只调度 UI 事件，真实查询仍在 Repository `diskIO` 执行。
+
+## 如何测试
+
+1. 单元测试验证聊天新建任务同时产生提前提醒和 DDL 提醒。
+2. 执行 `./gradlew testDebugUnitTest`，Android 构建与全部单元测试通过。
+3. 真机停留首页跨过整分钟和 DDL，验证无需切页即刷新。
+
+## 遇到问题如何优化
+
+如果从当前时刻固定延迟60秒，页面刷新会逐渐偏离整分钟。实现中每次都重新根据系统时间计算下一个分钟边界，并加50ms容差。
+
+## 后续优化点
+
+- 真机自动化覆盖锁屏、重启后 DDL Alarm 恢复。
+- 首页可将时间纯展示与数据查询拆分，在任务很多时减少每分钟数据库工作。
+
+# 单回合上下文FC、稳定ID消歧与工具结果回传（2026-07-03）
+
+## 修改了哪些文件
+
+- `backend/app/api/task_action.py`
+- `backend/app/services/task_action_service.py`
+- `Android/app/src/main/java/com/example/xiaovtask/service/ask/AskVService.java`
+- `Android/app/src/main/java/com/example/xiaovtask/service/ask/RemoteAskVService.java`
+- `Android/app/src/main/java/com/example/xiaovtask/repository/ChatRepository.java`
+- `Android/app/src/main/java/com/example/xiaovtask/repository/SqliteChatRepository.java`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/ask/AskVViewModel.java`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/ask/AskVFragment.java`
+- `Android/app/src/main/java/com/example/xiaovtask/model/TaskAction.java`
+- `Android/app/src/main/java/com/example/xiaovtask/model/TaskSelectionRequest.java`
+- `backend/tests/test_task_action.py`
+
+## 核心实现流程
+
+1. ChatRepository 在同一次 `askWithActions` 中携带用户消息、最近对话、已加载子任务的当前任务快照和 UUID operationId。
+2. 后端无操作时直接返回普通答复，有操作时返回同一个 `TaskAction`，不再由 Android 关键词决定是否发起第二次模型请求。
+3. 已有任务FC返回稳定 taskId；同名/包含匹配出现多个候选时，UI先让用户选择，再显示最终操作确认。
+4. ViewModel 在进程内使用 operationId 防止重复点击，失败时释放以允许重试。
+5. Repository 真实执行成功后，客户端将 action、operationId 和结果回传模型，再将模型的最终答复写入聊天记录。
+
+## 为什么这样设计
+
+稳定ID是数据操作的事实依据，标题只用于人机交互。将普通回答与FC判断合并可避免双模型请求的延迟、成本和语义冲突；将工具结果再回传模型，则让聊天回答基于已执行事实，而不是模型自称“已完成”。
+
+## 如何测试
+
+1. 后端测试覆盖稳定ID解析、同名候选ID和自然语言回答。
+2. 执行 `PYTHONPATH=. .venv/bin/pytest -q`，57项通过。
+3. 执行 `./gradlew testDebugUnitTest`，Android 构建与全部单元测试通过。
+4. 手工使用“把刚才那个任务延续/完成”和两个同前缀任务验证上下文与消歧。
+
+## 遇到问题如何优化
+
+最初候选消歧放在“确认执行”之后，会形成两次语义不清的确认。调整为“候选选择→写入稳定ID→最终确认→Repository执行”，确保用户在确认时已知道具体对象。
+
+## 后续优化点
+
+- 将 operationId 成功记录持久化，进一步覆盖进程重启后的重放。
+- 为工具结果回传增加独立后端端点，避免客户端组装结果文本。
+
+# 整日学习计划与动态重排FC（2026-07-03）
+
+## 修改了哪些文件
+
+- `backend/app/services/task_action_service.py`
+- `backend/app/api/task_action.py`
+- `Android/app/src/main/java/com/example/xiaovtask/model/StudyPlanItem.java`
+- `Android/app/src/main/java/com/example/xiaovtask/model/StudyDayPlan.java`
+- `Android/app/src/main/java/com/example/xiaovtask/model/StudyPlanApplyResult.java`
+- `Android/app/src/main/java/com/example/xiaovtask/model/LearningActionCard.java`
+- `Android/app/src/main/java/com/example/xiaovtask/data/local/FocusSessionDao.java`
+- `Android/app/src/main/java/com/example/xiaovtask/repository/SqliteChatRepository.java`
+- `Android/app/src/main/java/com/example/xiaovtask/repository/TaskRepository.java`
+- `Android/app/src/main/java/com/example/xiaovtask/repository/SqliteTaskRepository.java`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/ask/AskVViewModel.java`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/ask/AskVFragment.java`
+- `Android/app/src/main/res/values/strings.xml`
+
+## 核心实现流程
+
+1. `plan_study_day` 和 `replan_study_day` 由后端 PLANNING/Pro 路由处理，模型读取包含实际专注时长、完成进度和剩余计划的真实任务快照，输出多个带 taskId 的时间块。
+2. 后端校验时间窗、任务状态、DDL、时间块重叠与未参与重排的已有计划冲突。
+3. Android 展示整日时间轴，用户一次确认后，TaskRepository 二次校验并在一个 SQLite 事务内更新所有任务、未完成子任务和计划提醒。
+4. 重排使用 `deletePendingSubTasksByCardId`，因此已完成子任务不会被模型覆盖。
+5. 事务成功后在后台取消旧 Alarm、检查权限并串行注册新 Alarm；系统服务失败仍返回包含警告的 `SUCCESS`。
+
+## 为什么这样设计
+
+全局时间表能展示模型的多任务推理能力，而动态重排将它从一次性建议升级为根据真实进度调整的执行闭环。模型负责提案，后端和客户端各自校验，事务负责原子落库，边界清晰且可演示。
+
+## 如何测试
+
+1. 后端单元测试覆盖两个任务时间块的解析和ID顺序。
+2. 执行后端57项测试和 Android `testDebugUnitTest`，全部通过。
+3. 手工验证超过DDL、时间块重叠、已完成任务和与其他已计划任务冲突时拒绝写入。
+
+## 遇到问题如何优化
+
+多任务计划不能循环调用单任务 Repository，否则中途失败会留下半套新计划。因此将所有数据库变更放入同一事务，再在提交后独立处理可部分失败的系统提醒。
+
+## 后续优化点
+
+- 在确认卡中展示模型的取舍解释与被影响任务。
+- 引入休息块、用户固定课程与不可用时段。
+
+# 缺失DDL禁止AI编造（2026-07-03）
+
+## 修改了哪些文件
+
+- `backend/app/schemas/notice.py`、`backend/app/services/notice_recognition.py`、`backend/tests/test_notice.py`
+- `Android/app/src/main/java/com/example/xiaovtask/constant/DeadlineStatus.java`
+- `Android/app/src/main/java/com/example/xiaovtask/model/RecognitionResult.java`
+- `Android/app/src/main/java/com/example/xiaovtask/service/ai/RemoteNoticeAnalyzer.java`、`MockNoticeAnalyzer.java`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/confirm/ConfirmFragment.java`
+- `Android/app/src/main/res/values/strings.xml`
+
+## 核心实现流程
+
+1. 后端只从原通知中的日期证据解析DDL，不再采信模型补写的日期。
+2. 有日期无时间时标记 `time_defaulted` 并使用23:59；完全无日期时返回 `deadline=null` 和 `missing`。
+3. Android用0作为传输后的未设置哨兵，确认页保持截止时间为空，并在用户填入合法时间前禁用保存和规划。
+4. 用户补全后标记为 `user_confirmed`，再进入原有行动卡保存流程。
+
+## 为什么这样设计
+
+错过DDL是本项目最不能接受的信任失败。模型可以抽取语义，但不能为了满足Schema编造关键事实；日期证据由确定性代码判断，缺失事实必须交还用户确认。
+
+## 如何测试
+
+- 后端新增“模型输出明天、原文没有日期”用例，验证最终仍为 `deadline=null`。
+- `tests/test_notice.py` 8项通过。
+- Android `testDebugUnitTest` 构建与全部单元测试通过。
+
+## 遇到问题如何优化
+
+模型生成的 `deadline_text` 也可能是幻觉，所以规范化阶段不能把它与原文放在同一可信层级；本次只允许原始通知文本决定日期状态。
+
+## 后续优化点
+
+- 在确认页用日期时间选择器替代手工格式输入。
+- 统计 `missing/time_defaulted` 的真实出现率，作为DDL识别召回指标。
+
+# 小V单回合响应类型协议（2026-07-03）
+
+## 修改了哪些文件
+
+- `backend/app/api/task_action.py`、`backend/app/services/task_action_service.py`、`backend/tests/test_task_action.py`
+- `Android/app/src/main/java/com/example/xiaovtask/constant/AssistantResponseType.java`
+- `Android/app/src/main/java/com/example/xiaovtask/model/TaskAction.java`
+- `Android/app/src/main/java/com/example/xiaovtask/service/ask/RemoteAskVService.java`、`LocalAskVService.java`
+- `Android/app/src/main/java/com/example/xiaovtask/repository/SqliteChatRepository.java`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/ask/AskVViewModel.java`
+
+## 核心实现流程
+
+1. 后端为每轮返回 `reply/proposal/clarification/invalid_proposal`，并为非法提案返回稳定错误码。
+2. 完整FC才是 `proposal`；普通文本问题按追问特征标为 `clarification`；空输出、非法Envelope和不完整工具参数统一 fail closed。
+3. Android解析并透传响应类型，仅 `proposal` 能进入操作确认。
+4. `invalid_proposal` 写为可重试的失败消息，不再使用“我已理解你的请求”掩盖异常。
+
+## 为什么这样设计
+
+传输成功不等于模型语义成功。响应类型把自然语言回答、待执行操作和协议异常分开，避免非法FC被当成普通聊天保存，也让用户获得明确的失败反馈。
+
+## 如何测试
+
+- 后端新增追问、空输出和非法提案分类测试，`test_task_action.py` 18项通过。
+- Android `testDebugUnitTest` 构建与全部单元测试通过。
+
+## 遇到问题如何优化
+
+现有模型对非工具回答使用纯文本，因此澄清类型暂时由问号和少量稳定短语识别；后续可让模型使用独立结构化响应Envelope，进一步移除启发式分类。
+
+## 后续优化点
+
+- 为 `INVALID_PROPOSAL` 增加一次受控自动重试。
+- 记录各响应类型的线上计数，观察非法提案率。
+
+# AI字段证据与任务匹配依据（2026-07-03）
+
+## 修改了哪些文件
+
+- `backend/app/schemas/notice.py`、`backend/app/services/notice_recognition.py`、`backend/app/api/task_action.py`
+- `backend/tests/test_notice.py`、`backend/tests/test_task_action.py`
+- `Android/app/src/main/java/com/example/xiaovtask/constant/FieldEvidenceSource.java`、`TaskMatchType.java`
+- `Android/app/src/main/java/com/example/xiaovtask/model/RecognitionResult.java`、`TaskAction.java`
+- `Android/app/src/main/java/com/example/xiaovtask/service/ai/RemoteNoticeAnalyzer.java`、`MockNoticeAnalyzer.java`
+- `Android/app/src/main/java/com/example/xiaovtask/service/ask/RemoteAskVService.java`、`LocalAskVService.java`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/confirm/ConfirmFragment.java`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/ask/AskVViewModel.java`、`AskVFragment.java`
+- `Android/app/src/main/res/values/strings.xml`
+
+## 核心实现流程
+
+1. 后端为标题、科目、DDL和提交入口生成 `explicit_text/rule_derived/ai_inferred/missing` 证据来源。
+2. 确认页直接展示“原文明确、规则换算、AI推断、待补充”，不再用模型自评概率决定可信度。
+3. FC返回 `stable_id/unique_title/multiple_candidates/not_found/not_applicable` 匹配依据。
+4. Android只根据已经通过协议校验的 `proposal` 决定是否展示确认，不再使用固定0.7阈值。
+
+## 为什么这样设计
+
+模型自报0.95不是经过校准的统计概率。用户真正需要的是字段从哪里来、目标任务如何匹配；离散证据类型可解释、可测试，也能直接指导确认交互。
+
+## 如何测试
+
+- 后端26项通知与FC测试通过，覆盖DDL规则来源、缺失来源、稳定ID和多候选匹配。
+- Android `testDebugUnitTest` 构建与全部单元测试通过。
+
+## 遇到问题如何优化
+
+标题经模型归纳后往往不会逐字包含在原文中，因此即使语义正确也应标为 `ai_inferred`，不能为了视觉好看抬高证据等级。
+
+## 后续优化点
+
+- 为材料和子任务增加逐项证据来源。
+- 用真实评测集校准数值概率；校准完成前仅保留为调试数据。
+
+# AI提案任务版本与状态前置校验（2026-07-03）
+
+## 修改了哪些文件
+
+- `backend/app/api/task_action.py`、`backend/app/services/task_action_service.py`、`backend/tests/test_task_action.py`
+- `Android/app/src/main/java/com/example/xiaovtask/model/TaskAction.java`、`TaskExecutionPlan.java`、`StudyPlanItem.java`、`PlanTaskResult.java`、`StudyPlanApplyResult.java`
+- `Android/app/src/main/java/com/example/xiaovtask/service/ask/RemoteAskVService.java`
+- `Android/app/src/main/java/com/example/xiaovtask/repository/TaskRepository.java`、`SqliteTaskRepository.java`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/ask/AskVViewModel.java`、`AskVFragment.java`
+- `Android/app/src/main/java/com/example/xiaovtask/util/TaskMutationPolicy.java`
+- `Android/app/src/test/java/com/example/xiaovtask/util/TaskMutationPolicyTest.java`
+- `Android/app/src/main/res/values/strings.xml`
+
+## 核心实现流程
+
+1. Android任务快照向后端携带 `updatedAt`，FC提案返回 `expectedUpdatedAt`。
+2. 用户确认后，Repository在自己的 `diskIO`流程中重新读取任务，比较当前版本与提案版本。
+3. 开始仅允许未来DDL的TODO任务；完成和取消仅允许TODO/DOING；计划与整日计划同样校验版本。
+4. 版本或状态不符时不写数据库、不调用提醒服务，UI要求重新生成方案。
+
+## 为什么这样设计
+
+模型看到的是请求时快照，确认时事实可能已变化。稳定ID只能保证对象没认错，`updatedAt`才能识别对象是否已被修改；最终状态机必须由本地Repository执行，不能依赖模型承诺。
+
+## 如何测试
+
+- 后端18项FC解析测试通过，覆盖版本字段回传。
+- Android新增状态流转和版本匹配纯单元测试，`testDebugUnitTest`全部通过。
+
+## 遇到问题如何优化
+
+普通任务页操作不需要乐观锁，因此Repository保留无版本参数入口，并仅在AI提案入口传入版本；两种入口仍统一异步并共用同一事务实现。
+
+## 后续优化点
+
+- 将状态流转错误码集中到常量类。
+- 对任务编辑功能也使用同一版本前置条件。
+
+# FC operationId持久化幂等（2026-07-03）
+
+## 修改了哪些文件
+
+- `Android/app/src/main/java/com/example/xiaovtask/data/local/DBHelper.java`、`TaskOperationDao.java`
+- `Android/app/src/main/java/com/example/xiaovtask/model/TaskOperationRecord.java`
+- `Android/app/src/main/java/com/example/xiaovtask/constant/TaskOperationType.java`
+- `Android/app/src/main/java/com/example/xiaovtask/repository/TaskRepository.java`、`FocusRepository.java`
+- `Android/app/src/main/java/com/example/xiaovtask/repository/SqliteTaskRepository.java`、`SqliteFocusRepository.java`、`SqliteDataManagementRepository.java`
+- `Android/app/src/main/java/com/example/xiaovtask/di/ServiceLocator.java`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/ask/AskVViewModel.java`
+
+## 核心实现流程
+
+1. 数据库升级到v12，新增以 `operation_id` 为主键的 `task_operation` 表。
+2. AI入口把operationId传到Task/Focus Repository；普通任务页仍使用无幂等键的兼容入口。
+3. Repository在业务事务内先查询历史操作，首次执行时将业务修改和成功记录原子提交。
+4. 重复operationId直接返回首次目标ID或结果数量；同一ID用于不同操作时拒绝执行。
+5. 清除学习数据时同时清理幂等记录，避免旧ID引用已删除数据。
+
+## 为什么这样设计
+
+ViewModel内存集合无法覆盖进程重启和网络重试。幂等记录必须与真正的SQLite副作用处于同一事务，否则可能出现“记录成功但任务没写入”或“任务写入但没有记录”的分裂状态。
+
+## 如何测试
+
+- Android `testDebugUnitTest` 构建与全部单元测试通过。
+- 编译覆盖数据库v12迁移、ServiceLocator构造参数和所有Repository重载接线。
+
+## 遇到问题如何优化
+
+数据库提交与Alarm注册仍不是同一个原子事务。当前以数据库事实为准，提醒可由已有恢复协调器根据pending记录补注册；不能为了等待外部系统而回滚已落库任务。
+
+## 后续优化点
+
+- 为幂等表增加定期清理策略，只保留必要期限内记录。
+- 增加Android仪器测试，真实验证重复operationId只产生一条任务记录。
+
+# 多时间块学习规划与工作量解释（2026-07-03）
+
+## 修改了哪些文件
+
+- `backend/app/api/task_action.py`、`backend/app/services/task_action_service.py`、`backend/tests/test_task_action.py`
+- `Android/app/src/main/java/com/example/xiaovtask/data/local/DBHelper.java`、`StudyPlanBlockDao.java`、`TaskDao.java`
+- `Android/app/src/main/java/com/example/xiaovtask/model/StudyPlanBlock.java`、`StudyPlanItem.java`、`TaskAction.java`、`LearningActionCard.java`
+- `Android/app/src/main/java/com/example/xiaovtask/repository/SqliteTaskRepository.java`、`SqliteChatRepository.java`、`SqliteDataManagementRepository.java`
+- `Android/app/src/main/java/com/example/xiaovtask/service/ask/RemoteAskVService.java`
+- `Android/app/src/main/java/com/example/xiaovtask/util/StudyPlanValidator.java`
+- `Android/app/src/test/java/com/example/xiaovtask/util/StudyPlanValidatorTest.java`
+- `Android/app/src/main/java/com/example/xiaovtask/di/ServiceLocator.java`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/ask/AskVFragment.java`
+- `Android/app/src/main/res/values/strings.xml`
+
+## 核心实现流程
+
+1. 数据库升级到v13，以 `study_plan_block` 独立保存每个学习时段，一个任务可拥有多个块。
+2. 任务快照把所有未来时间块、预计总用时和真实专注分钟交给后端。
+3. 后端允许重复taskId，但校验所有块不重叠、累计时长不超过剩余工作量，并返回覆盖状态与确定性原因码。
+4. Android二次执行相同的重叠和工作量校验，在一个事务内替换相关任务的未来块、未完成子任务和计划提醒。
+5. 任务完成、取消、删除或清除数据时同步删除对应未来计划块，避免孤儿计划。
+
+## 为什么这样设计
+
+单个 `plannedStart/plannedEnd` 无法表达“120分钟任务分成多个25分钟轮次”。计划块是排程事实，任务表中的时间只保留首个块作为兼容摘要；模型负责提议，确定性校验保证容量和冲突正确。
+
+## 如何测试
+
+- 后端新增同任务多块和超过剩余工作量拒绝用例，FC测试20项通过。
+- Android新增多块不重叠、累计时长和超额分配测试，`testDebugUnitTest`全部通过。
+
+## 遇到问题如何优化
+
+原实现会在每个块循环时删除同任务前一个提醒，并把预计总用时覆盖成单块时长。本次改为每个任务只初始化一次、所有块分别落库和提醒，且多块计划不再修改预计总用时。
+
+## 后续优化点
+
+- 任务页展示完整时间轴，并在首个块结束后自动显示下一个未来块。
+- 将专注会话与具体计划块关联，记录计划块完成和偏差。
+
+# AI提案可调整与识别结果可编辑（2026-07-03）
+
+## 修改了哪些文件
+
+- `Android/app/src/main/java/com/example/xiaovtask/ui/ask/AskVFragment.java`、`AskVViewModel.java`
+- `Android/app/src/main/java/com/example/xiaovtask/ui/confirm/ConfirmFragment.java`
+- `Android/app/src/main/res/layout/fragment_confirm.xml`
+- `Android/app/src/main/res/values/strings.xml`
+
+## 核心实现流程
+
+1. 所有AI操作确认框增加“调整方案”，把当前提案目标回填输入框，由用户补充约束后重新生成。
+2. 用户取消或关闭提案时释放未执行的operationId，并把“未执行”写入对话，避免聊天记录与实际副作用不一致。
+3. 识别确认页把建议子任务和材料清单改为可编辑多行输入。
+4. 保存前统一解析换行、逗号和中文标点，过滤空项并限制条目数量，再生成行动卡。
+
+## 为什么这样设计
+
+AI输出应是可协商提案，不是只能接受或放弃的黑盒结果。用户能修改计划和识别字段，才构成真正的human-in-the-loop闭环；明确记录拒绝还能避免界面看似确认、数据库实际未执行的歧义。
+
+## 如何测试
+
+- Android `testDebugUnitTest`构建与全部单元测试通过。
+- 手动验收清单已增加提案取消、调整后重新发送，以及编辑子任务/材料后保存路径。
+
+## 遇到问题如何优化
+
+Android原生Dialog的关闭路径不只包含负按钮，候选选择取消也必须统一回调拒绝逻辑；否则operationId会一直占用，后续相同提案无法正常处理。
+
+## 后续优化点
+
+- 支持在确认框内直接拖拽调整时间块。
+- 为子任务和材料提供逐项证据定位，而不仅是文本编辑。
+
+# AI核心评测集与提示词注入边界（2026-07-03）
+
+## 修改了哪些文件
+
+- `backend/evals/ai_core_cases.json`、`backend/evals/evaluate_ai_core.py`
+- `backend/tests/test_ai_eval_dataset.py`、`backend/tests/test_task_action.py`
+- `backend/app/services/task_action_service.py`
+- `backend/README.md`
+- `Android/app/src/main/java/com/example/xiaovtask/repository/SqliteChatRepository.java`
+- `Android/app/src/main/java/com/example/xiaovtask/service/ask/RemoteAskVService.java`
+
+## 核心实现流程
+
+1. 建立通知抽取和任务提案评测集，覆盖缺失DDL、否定、假设、歧义、稳定ID与提示词注入。
+2. 提供独立真实模型评测脚本，统计DDL状态准确率、缺失召回率、动作/目标准确率和错误提案率。
+3. 任务提案和普通聊天接口都丢弃客户端伪造的system消息；系统策略与可信当前时间仅由服务端注入。
+4. Android发送给通用问答模型的个人信息缩减为专业、年级和学习偏好，不再携带姓名及自由备注。
+5. 兼容旧协议的同时，客户端仍以 `has_action` 推导缺失的响应类型，不让合法旧提案被误当普通回答。
+
+## 为什么这样设计
+
+没有固定评测集就无法判断“优化”是否真的降低错误率；没有信任边界，任务标题或历史消息里的指令文本可能劫持模型行为。评测、输入最小化和服务端角色过滤共同构成AI功能的工程安全线。
+
+## 如何测试
+
+- 后端66项单元测试通过，包含评测集结构覆盖，以及任务提案/普通聊天的伪造system角色过滤。
+- `evaluate_ai_core.py`可在配置真实模型后手动运行，默认不进入单测以免消耗外部额度。
+- Android `testDebugUnitTest`构建与全部单元测试通过。
+
+## 遇到问题如何优化
+
+真实模型评测会产生网络费用且结果存在波动，因此确定性协议测试和在线评测必须分开；CI校验数据集结构，发布前再运行真实模型基准并保存结果。
+
+## 后续优化点
+
+- 扩展到100条以上匿名化真实通知和多轮对话。
+- 按模型版本保存基线，设置错误提案率回归阈值。
+
+# FC复杂工具Few-shot补强（2026-07-03）
+
+## 修改了哪些文件
+
+- `backend/app/services/task_action_service.py`
+- `backend/tests/test_task_action.py`
+- `docs/dev-log.md`
+- `docs/interview-notes.md`
+
+## 核心实现流程
+
+1. 为 `plan_task_execution` 增加稳定taskId、步骤、开始时间、专注时长和提醒的完整示例。
+2. 为 `create_task_from_chat` 增加课程、DDL、子任务、预计总用时和提前提醒的完整示例。
+3. 为 `plan_study_day` 增加两个任务、非重叠时间块和各自提醒的多任务示例。
+4. 在Few-shot开头声明示例日期仅用于格式展示，真实调用必须以本轮可信时间和任务快照为准。
+5. 测试绑定“用户示例→对应工具输出”的相邻片段，防止后续只保留工具名却误删完整示例。
+
+## 为什么这样设计
+
+复杂FC工具字段多、格式约束强，仅靠JSON Schema容易出现漏字段或工具选择错误。少量高质量示例能稳定输出形状；同时必须隔离示例日期，避免模型复制已经过期的绝对时间。
+
+## 如何测试
+
+- 执行 `tests/test_task_action.py`，22项FC测试全部通过。
+- 测试覆盖三个复杂示例及“可信当前时间优先”约束。
+- 执行后端完整测试，67项全部通过。
+
+## 遇到问题如何优化
+
+最初测试按紧凑JSON统计工具名出现次数，但工具Schema使用带空格JSON，造成格式相关的误报。改为检查示例请求与工具输出的完整相邻片段后，验证目标更准确。
+
+## 后续优化点
+
+- 使用真实模型评测集比较补充Few-shot前后的非法提案率。
+- 如果 `replan_study_day` 在真实评测中仍不稳定，再增加“保留已完成步骤”的专用示例，避免无依据扩张Prompt。
+
+# DDL多日期与改期语义解析（2026-07-03）
+
+## 修改了哪些文件
+
+- `backend/app/services/notice_recognition.py`
+- `backend/tests/test_notice.py`
+- `docs/dev-log.md`
+- `docs/interview-notes.md`
+
+## 核心实现流程
+
+1. 将通知按中文/英文标点切成语义子句，优先选择包含“截止、提交、上传、改为、延期”等线索的子句。
+2. 枚举原文中所有显式日期、相对日期和星期日期，不再固定取第一项。
+3. 根据截止词距离、改期词距离、原定/取消等失效线索为候选日期打分。
+4. 时间段词与具体时刻绑定解析，避免前文“上午”污染后文“晚上8点”。
+5. 截止子句只有时间时，向前寻找最近的日期，实现“7月5日上午答疑，晚上8点提交”的跨子句组合。
+6. 模型证据只有逐字存在于原文时才采纳；DDL解释由规范化时间确定性生成。
+
+## 为什么这样设计
+
+完全相信模型会产生日期幻觉，完全忽略模型只取第一组日期又会在多日期通知中选错。候选枚举和语义线索评分保证所有时间都来自原文，同时能识别哪个时间承担截止语义。
+
+## 如何测试
+
+- 后端通知识别测试12项全部通过。
+- 新增发布日期+截止日、原定+改期、答疑时间+提交时间、同句日期区间4类回归用例。
+- 测试同时验证伪造证据文本和错误AI解释不会进入响应。
+
+## 遇到问题如何优化
+
+日期和时间不能分别在整段文本中取第一个，否则会把不同事件拼在一起。本次先确定截止子句，再选择日期与时间；截止子句缺日期时才回看相邻子句。
+
+## 后续优化点
+
+- 对一个通知包含多个独立任务和多个DDL的情况，升级为多任务候选确认。
+- 用真实匿名通知持续扩充截止词、改期词和否定表达。
+
+# AI核心评测具体值与复杂提案覆盖（2026-07-03）
+
+## 修改了哪些文件
+
+- `backend/evals/ai_core_cases.json`
+- `backend/evals/evaluate_ai_core.py`
+- `backend/tests/test_ai_eval_dataset.py`
+- `backend/app/services/notice_recognition.py`
+- `backend/README.md`
+- `docs/dev-log.md`
+- `docs/interview-notes.md`
+
+## 核心实现流程
+
+1. 数据集增加固定的Asia/Shanghai评测时间，通知相对时间与任务规划不再受运行日期影响。
+2. 11条通知用例全部给出预期DDL具体值或null，新增发布日期、改期和跨子句提交时间。
+3. 任务提案增加有效单任务规划、聊天建任务、整日规划和重排4类正向用例。
+4. 评测脚本新增 `deadline_exact_accuracy` 和 `proposal_details_accuracy`，检查计划开始、DDL、时长、提醒、任务ID序列和时间块时长。
+5. 失败报告同时输出预期值和实际值，便于定位模型版本或Prompt回归。
+6. 确定性测试逐条验证数据集DDL；新指标首次发现并修复“晚8点”被解析为早8点的问题。
+
+## 为什么这样设计
+
+只判断 `deadline_status=explicit` 会让“识别出了日期但日期错误”的高风险结果仍然得分。复杂FC只检查工具名也无法证明参数可执行；核心评测必须覆盖最终会落库的具体字段。
+
+## 如何测试
+
+- 通知、FC和评测集定向测试共38项全部通过。
+- 11条通知的确定性DDL逐条与预期毫秒值比较。
+- 评测字段比较器覆盖单值、时间值和多任务数组。
+- 真实模型脚本保持手动运行，避免单元测试消耗外部额度。
+- 三项核心修复完成后的后端完整测试为73项全部通过。
+
+## 遇到问题如何优化
+
+相对日期若使用运行当天会让评测结果不可复现，因此数据集固定可信时间，并让通知服务的Prompt时钟可注入。具体值校验也暴露了原有状态指标看不到的“晚8点”时段错误。
+
+## 后续优化点
+
+- 发布前运行真实模型全量基准并保存结果快照。
+- 增加多轮指代、错误taskId和计划部分覆盖的字段级指标。
+
+# 识别确认页合法性与用户修正证据（2026-07-03）
+
+## 修改了哪些文件
+
+- `Android/app/src/main/java/com/example/xiaovtask/ui/confirm/ConfirmFragment.java`
+- `Android/app/src/main/java/com/example/xiaovtask/repository/SqliteTaskRepository.java`
+- `Android/app/src/main/java/com/example/xiaovtask/util/LearningCardValidator.java`
+- `Android/app/src/main/java/com/example/xiaovtask/constant/AppConstants.java`、`FieldEvidenceSource.java`
+- `Android/app/src/main/res/layout/fragment_confirm.xml`
+- `Android/app/src/main/res/values/strings.xml`
+- `Android/app/src/test/java/com/example/xiaovtask/util/LearningCardValidatorTest.java`
+- `docs/dev-log.md`
+- `docs/interview-notes.md`
+
+## 核心实现流程
+
+1. 确认页保存前校验标题非空且不超过80字、DDL晚于当前时间、提醒范围0至10080分钟、预计用时1至720分钟。
+2. 计划预览同样拒绝过去DDL，避免先生成无效建议再在保存阶段失败。
+3. 新增纯 `LearningCardValidator`，Repository在开启事务前再次校验任务、计划窗口和提醒时间。
+4. Repository先检查operationId重放，再校验新输入，保证历史成功操作不会因时间流逝而失去幂等性。
+5. 标题、科目、DDL或提交入口被编辑时，确认页证据标签即时变成“用户确认”；改回原值则恢复原来源。
+6. DDL被修改后重新生成确定性解释，并清除不再成立的“默认23:59”说明。
+
+## 为什么这样设计
+
+UI校验提供具体反馈，但不能作为最终数据边界；聊天建任务和未来入口也可能直接调用Repository。因此用纯校验器在Repository二次拦截，同时保持ViewModel薄转发和数据库线程规则。
+
+## 如何测试
+
+- Android编译与43项单元测试全部通过，Lint为0 errors。
+- 新增未来合法任务、空标题、过去DDL、过去提醒、越界计划窗口和提醒范围测试。
+- 编译覆盖确认页证据来源更新和Repository接线。
+
+## 遇到问题如何优化
+
+校验最初放在幂等查询之前会导致旧成功操作在DDL过去后无法重放；调整为“先查operationId，再校验首次请求”，保证重试返回首次事实。
+
+## 后续优化点
+
+- 增加Android仪器测试，真实点击确认页验证错误提示和数据库不落脏数据。
+- 为用户修正后的字段保存修改前后差异，支持后续模型纠错分析。
