@@ -63,6 +63,47 @@ public class VoiceRecordingSessionTest {
         );
     }
 
+    @Test
+    public void releaseWhileRecorderIsStartingStillRequestsStop() {
+        FakeVoiceRecorder recorder = new FakeVoiceRecorder();
+        VoiceRecordingSession session = new VoiceRecordingSession(recorder);
+        List<AppResult.Status> statuses = new ArrayList<>();
+
+        session.start(result -> statuses.add(result.getStatus()));
+        recorder.emit(AppResult.loading());
+        session.stop();
+        recorder.emit(AppResult.streaming(null));
+        recorder.emit(AppResult.error("too short", null));
+
+        assertEquals(1, recorder.stopCount);
+        assertFalse(session.isRecording());
+        assertEquals(
+                java.util.Arrays.asList(
+                        AppResult.Status.LOADING,
+                        AppResult.Status.LOADING,
+                        AppResult.Status.ERROR
+                ),
+                statuses
+        );
+    }
+
+    @Test
+    public void cancelledRecordingCannotDeliverIntoNextSession() {
+        FakeVoiceRecorder recorder = new FakeVoiceRecorder();
+        VoiceRecordingSession session = new VoiceRecordingSession(recorder);
+        List<AppResult.Status> statuses = new ArrayList<>();
+
+        session.start(result -> statuses.add(result.getStatus()));
+        AppCallback<Uri> cancelledCallback = recorder.recordingCallback;
+        session.cancel();
+        session.start(result -> statuses.add(result.getStatus()));
+        cancelledCallback.onResult(AppResult.error("late failure", null));
+        recorder.emit(AppResult.streaming(null));
+
+        assertTrue(session.isRecording());
+        assertEquals(java.util.Collections.singletonList(AppResult.Status.STREAMING), statuses);
+    }
+
     private static class FakeVoiceRecorder implements VoiceRecorder {
         private AppCallback<Uri> recordingCallback;
         private int stopCount;
