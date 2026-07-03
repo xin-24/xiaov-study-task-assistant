@@ -1,6 +1,7 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -106,9 +107,99 @@ def test_notice_recognition_flags_missing_time_and_submit_entry(monkeypatch) -> 
     expected_deadline = datetime(2026, 6, 26, 23, 59, tzinfo=ZoneInfo("Asia/Shanghai"))
     assert data["deadline"] == int(expected_deadline.timestamp() * 1000)
     assert data["deadline_time_defaulted"] is True
+    assert data["deadline_status"] == "time_defaulted"
+    assert data["field_sources"]["deadline"] == "rule_derived"
     assert data["submit_entry_missing"] is True
     assert "未识别到具体提交时间" in data["clarification_questions"][0]
     assert "未识别到提交入口" in data["clarification_questions"][1]
+
+
+def test_notice_recognition_never_invents_missing_deadline(monkeypatch) -> None:
+    async def fake_request_model(self, raw_text: str, use_case: LlmUseCase) -> str:
+        return """
+        {
+          "title": "完成实验报告",
+          "subject": "实验课",
+          "deadline_text": "明天晚上8点",
+          "deadline": 1893456000000,
+          "reminder_before_minutes": 30,
+          "clarification_questions": [],
+          "suggested_subtasks": ["整理实验数据", "撰写报告"]
+        }
+        """
+
+    monkeypatch.setattr(NoticeRecognitionService, "_request_model", fake_request_model)
+    client = TestClient(app)
+
+    response = client.post(
+        "/api/v1/ai/notice/recognize",
+        json={"raw_text": "请记得完成实验报告。"},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["deadline"] is None
+    assert data["deadline_status"] == "missing"
+    assert data["field_sources"]["deadline"] == "missing"
+    assert data["deadline_time_defaulted"] is False
+    assert any("补充" in question for question in data["clarification_questions"])
+
+
+@pytest.mark.parametrize(
+    ("raw_text", "expected_deadline"),
+    [
+        (
+            "7月3日发布作业，7月5日20点截止",
+            datetime(2026, 7, 5, 20, 0, tzinfo=ZoneInfo("Asia/Shanghai")),
+        ),
+        (
+            "原定7月5日，现改为7月6日截止",
+            datetime(2026, 7, 6, 23, 59, tzinfo=ZoneInfo("Asia/Shanghai")),
+        ),
+        (
+            "7月5日上午9点答疑，晚上8点前提交报告",
+            datetime(2026, 7, 5, 20, 0, tzinfo=ZoneInfo("Asia/Shanghai")),
+        ),
+        (
+            "报告完成时间为7月3日至7月5日截止",
+            datetime(2026, 7, 5, 23, 59, tzinfo=ZoneInfo("Asia/Shanghai")),
+        ),
+    ],
+)
+def test_notice_recognition_selects_semantic_deadline_candidate(
+        monkeypatch,
+        raw_text: str,
+        expected_deadline: datetime,
+) -> None:
+    async def fake_request_model(self, text: str, use_case: LlmUseCase) -> str:
+        return """
+        {
+          "title": "提交课程报告",
+          "subject": "课程",
+          "deadline_text": "7月99日",
+          "deadline": 1893456000000,
+          "evidence_text": "通知明确写着7月99日截止",
+          "ai_inference": "DDL = 2099-01-01 00:00",
+          "reminder_before_minutes": 30,
+          "suggested_subtasks": ["完成报告", "检查并提交"]
+        }
+        """
+
+    def fake_now(self) -> datetime:
+        return datetime(2026, 7, 3, 10, 0, tzinfo=ZoneInfo("Asia/Shanghai"))
+
+    monkeypatch.setattr(NoticeRecognitionService, "_request_model", fake_request_model)
+    monkeypatch.setattr(NoticeRecognitionService, "_now", fake_now)
+    response = TestClient(app).post(
+        "/api/v1/ai/notice/recognize",
+        json={"raw_text": raw_text},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["deadline"] == int(expected_deadline.timestamp() * 1000)
+    assert data["evidence_text"] == raw_text
+    assert data["ai_inference"] == f"DDL = {expected_deadline:%Y-%m-%d %H:%M}"
 
 
 def test_notice_image_recognition_extracts_task_fields(monkeypatch) -> None:
