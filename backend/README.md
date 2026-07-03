@@ -127,7 +127,13 @@ Android 客户端不再传入模型名称。
 ```text
 POST http://127.0.0.1:8000/api/v1/ai/chat
 POST http://127.0.0.1:8000/api/v1/ai/chat/stream
+POST http://127.0.0.1:8000/api/v1/ai/task/parse-action
 ```
+
+`parse-action` 是小V的单回合回答/FC入口：请求同时携带 `recent_messages`、
+`task_candidates` 和 `operation_id`；任务候选包含稳定 `task_id`、计划时段、
+实际专注分钟以及已完成/未完成子任务。普通问答返回 `reply`，明确操作则返回
+待客户端确认的 FC。`plan_study_day` 和 `replan_study_day` 使用 Pro 规划路由。
 
 调用示例：
 
@@ -159,6 +165,15 @@ cd backend
 .venv/bin/python tests/manual_vivo_stream_check.py fast
 .venv/bin/python tests/manual_vivo_stream_check.py reasoning
 ```
+
+核心AI能力的真实模型评测集位于 `evals/ai_core_cases.json`。它不会在普通单元测试中调用远程模型；配置好vivo密钥后手工运行：
+
+```bash
+cd backend
+PYTHONPATH=. .venv/bin/python evals/evaluate_ai_core.py
+```
+
+快速冒烟可加 `--limit 2`。评测使用数据集内固定的可信时间，输出包含DDL状态准确率、DDL具体值准确率、缺失召回率、响应类型、稳定任务ID、复杂提案字段准确率和错误提案率；评测会消耗真实模型额度。
 
 流式接口示例：
 
