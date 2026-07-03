@@ -8,6 +8,7 @@ public class RecognitionResult {
     private String title;
     private String subject;
     private long deadline;
+    private String deadlineStatus;
     private int reminderBeforeMinutes;
     private String sourceType;
     private String evidenceText;
@@ -19,6 +20,7 @@ public class RecognitionResult {
     private List<String> suggestedSubtasks = new ArrayList<>();
     /** AI对各字段的置信度，JSON格式，如{"title":0.9,"deadline":0.8} */
     private String confidenceJson;
+    private String fieldSourcesJson;
     /** 材料清单，如 ["实验报告","代码截图"] */
     private List<String> materials = new ArrayList<>();
     /** 紧急程度：normal / urgent / overdue */
@@ -54,6 +56,14 @@ public class RecognitionResult {
 
     public void setDeadline(long deadline) {
         this.deadline = deadline;
+    }
+
+    public String getDeadlineStatus() {
+        return deadlineStatus;
+    }
+
+    public void setDeadlineStatus(String deadlineStatus) {
+        this.deadlineStatus = deadlineStatus;
     }
 
     public int getReminderBeforeMinutes() {
@@ -134,6 +144,14 @@ public class RecognitionResult {
 
     public void setConfidenceJson(String confidenceJson) {
         this.confidenceJson = confidenceJson;
+    }
+
+    public String getFieldSourcesJson() {
+        return fieldSourcesJson;
+    }
+
+    public void setFieldSourcesJson(String fieldSourcesJson) {
+        this.fieldSourcesJson = fieldSourcesJson;
     }
 
     public List<String> getMaterials() {

@@ -12,7 +12,7 @@ public class VoiceRecordingSession {
     private boolean active;
     private boolean recording;
     private boolean stopping;
-    private boolean discardResult;
+    private long sessionGeneration;
 
     public VoiceRecordingSession(VoiceRecorder voiceRecorder) {
         this.voiceRecorder = voiceRecorder;
@@ -25,18 +25,22 @@ public class VoiceRecordingSession {
         active = true;
         recording = false;
         stopping = false;
-        discardResult = false;
         activeCallback = callback;
-        voiceRecorder.startRecording(this::handleRecordingResult);
+        long activeGeneration = ++sessionGeneration;
+        voiceRecorder.startRecording(result -> handleRecordingResult(activeGeneration, result));
     }
 
     public void stop() {
-        if (!recording || stopping) {
+        if (!active || stopping) {
             return;
         }
         stopping = true;
         notifyActiveCallback(AppResult.loading());
+        long stoppingGeneration = sessionGeneration;
         voiceRecorder.stopRecording(result -> {
+            if (stoppingGeneration != sessionGeneration) {
+                return;
+            }
             if (result.getStatus() == AppResult.Status.ERROR) {
                 stopping = false;
                 notifyActiveCallback(AppResult.error(result.getMessage(), result.getThrowable()));
@@ -48,7 +52,7 @@ public class VoiceRecordingSession {
         if (!active) {
             return;
         }
-        discardResult = true;
+        sessionGeneration++;
         active = false;
         recording = false;
         stopping = false;
@@ -62,14 +66,15 @@ public class VoiceRecordingSession {
         return recording;
     }
 
-    private void handleRecordingResult(AppResult<Uri> result) {
-        if (discardResult) {
+    private void handleRecordingResult(long resultGeneration, AppResult<Uri> result) {
+        if (resultGeneration != sessionGeneration) {
             return;
         }
         if (result.getStatus() == AppResult.Status.STREAMING) {
             recording = true;
-            stopping = false;
-            notifyActiveCallback(result);
+            if (!stopping) {
+                notifyActiveCallback(result);
+            }
             return;
         }
         if (result.getStatus() == AppResult.Status.LOADING) {

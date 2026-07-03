@@ -6,7 +6,7 @@ import android.database.sqlite.SQLiteOpenHelper;
 
 public class DBHelper extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "xiaov_task.db";
-    private static final int DATABASE_VERSION = 11;
+    private static final int DATABASE_VERSION = 13;
 
     public static final String TABLE_LEARNING_CARD = "learning_card";
     public static final String TABLE_SUB_TASK = "sub_task";
@@ -14,6 +14,8 @@ public class DBHelper extends SQLiteOpenHelper {
     public static final String TABLE_CHAT_MESSAGE = "chat_message";
     public static final String TABLE_USER_PROFILE = "user_profile";
     public static final String TABLE_FOCUS_SESSION = "focus_session";
+    public static final String TABLE_TASK_OPERATION = "task_operation";
+    public static final String TABLE_STUDY_PLAN_BLOCK = "study_plan_block";
 
     public DBHelper(Context context) {
         super(context.getApplicationContext(), DATABASE_NAME, null, DATABASE_VERSION);
@@ -27,6 +29,8 @@ public class DBHelper extends SQLiteOpenHelper {
         createChatMessageTable(db);
         createUserProfileTable(db);
         createFocusSessionTable(db);
+        createTaskOperationTable(db);
+        createStudyPlanBlockTable(db);
     }
 
     @Override
@@ -75,6 +79,12 @@ public class DBHelper extends SQLiteOpenHelper {
                     + " ADD COLUMN status TEXT NOT NULL DEFAULT 'success'");
             db.execSQL("ALTER TABLE " + TABLE_CHAT_MESSAGE + " ADD COLUMN request_id TEXT");
             db.execSQL("ALTER TABLE " + TABLE_CHAT_MESSAGE + " ADD COLUMN error_message TEXT");
+        }
+        if (oldVersion < 12) {
+            createTaskOperationTable(db);
+        }
+        if (oldVersion < 13) {
+            createStudyPlanBlockTable(db);
         }
     }
 
@@ -167,6 +177,35 @@ public class DBHelper extends SQLiteOpenHelper {
                 + "status TEXT NOT NULL,"
                 + "pause_started_at INTEGER,"
                 + "paused_duration_millis INTEGER NOT NULL DEFAULT 0"
+                + ")");
+    }
+
+    /** FC幂等记录与业务数据写入同一事务，进程重启后仍能识别重复操作。 */
+    private void createTaskOperationTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_TASK_OPERATION + " ("
+                + "operation_id TEXT PRIMARY KEY,"
+                + "action_type TEXT NOT NULL,"
+                + "target_id INTEGER NOT NULL DEFAULT 0,"
+                + "result_value INTEGER NOT NULL DEFAULT 0,"
+                + "result_message TEXT,"
+                + "created_at INTEGER NOT NULL,"
+                + "updated_at INTEGER NOT NULL"
+                + ")");
+    }
+
+    /** 一个任务可拥有多个独立计划块，避免把整日安排压缩成单个起止时间。 */
+    private void createStudyPlanBlockTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_STUDY_PLAN_BLOCK + " ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                + "card_id INTEGER NOT NULL,"
+                + "planned_start INTEGER NOT NULL,"
+                + "planned_end INTEGER NOT NULL,"
+                + "planned_minutes INTEGER NOT NULL,"
+                + "status TEXT NOT NULL,"
+                + "sort_order INTEGER NOT NULL,"
+                + "operation_id TEXT,"
+                + "created_at INTEGER NOT NULL,"
+                + "updated_at INTEGER NOT NULL"
                 + ")");
     }
 }

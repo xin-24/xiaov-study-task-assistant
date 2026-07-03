@@ -99,8 +99,11 @@ public final class NotificationUtil {
         if ("BEFORE_30_MINUTES".equals(remindType)) {
             return context.getString(R.string.reminder_title_urgent);
         }
-        if ("PLAN_START".equals(remindType)) {
+        if (remindType != null && remindType.startsWith("PLAN_START")) {
             return context.getString(R.string.reminder_title_plan_start);
+        }
+        if ("AT_DEADLINE".equals(remindType)) {
+            return context.getString(R.string.reminder_title_deadline);
         }
         return context.getString(R.string.reminder_title_default);
     }
@@ -118,6 +121,33 @@ public final class NotificationUtil {
         if ("PLAN_START".equals(remindType)) {
             return context.getString(R.string.reminder_content_plan_start, title);
         }
+        if ("AT_DEADLINE".equals(remindType)) {
+            return context.getString(R.string.reminder_content_deadline, title);
+        }
+        int planReminderMinutes = parsePlanReminderMinutes(remindType);
+        if (planReminderMinutes > 0) {
+            return context.getString(
+                    R.string.reminder_content_plan_start_soon,
+                    title,
+                    planReminderMinutes
+            );
+        }
         return context.getString(R.string.reminder_content_default, title);
+    }
+
+    private static int parsePlanReminderMinutes(String remindType) {
+        String prefix = "PLAN_START_BEFORE_";
+        String suffix = "_MINUTES";
+        if (remindType == null
+                || !remindType.startsWith(prefix)
+                || !remindType.endsWith(suffix)) {
+            return 0;
+        }
+        String value = remindType.substring(prefix.length(), remindType.length() - suffix.length());
+        try {
+            return Integer.parseInt(value);
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
     }
 }

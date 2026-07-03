@@ -68,6 +68,7 @@
     <dimen name="icon_size_small">20dp</dimen>
     <dimen name="icon_size_medium">24dp</dimen>
     <dimen name="elevation_card">2dp</dimen>
+    <dimen name="hold_to_talk_cancel_distance">72dp</dimen>
 
     <!-- Typography -->
     <dimen name="text_size_display">28sp</dimen>

@@ -2,6 +2,8 @@ package com.example.xiaovtask.ui.confirm;
 
 import android.app.Fragment;
 import android.graphics.drawable.GradientDrawable;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.util.Log;
 import android.os.Bundle;
 import android.view.LayoutInflater;
@@ -20,6 +22,8 @@ import androidx.lifecycle.Observer;
 import com.example.xiaovtask.R;
 import com.example.xiaovtask.common.AppResult;
 import com.example.xiaovtask.constant.AppConstants;
+import com.example.xiaovtask.constant.DeadlineStatus;
+import com.example.xiaovtask.constant.FieldEvidenceSource;
 import com.example.xiaovtask.di.ServiceLocator;
 import com.example.xiaovtask.model.RecognitionResult;
 import com.example.xiaovtask.model.PlanPreview;
@@ -27,6 +31,7 @@ import com.example.xiaovtask.model.SaveCardResult;
 import com.example.xiaovtask.model.TimeConflict;
 import com.example.xiaovtask.model.TimeSlot;
 import com.example.xiaovtask.ui.main.MainActivity;
+import com.example.xiaovtask.util.LearningCardValidator;
 
 import org.json.JSONObject;
 
@@ -42,6 +47,7 @@ public class ConfirmFragment extends Fragment {
     private static final String ARG_TITLE = "title";
     private static final String ARG_SUBJECT = "subject";
     private static final String ARG_DEADLINE = "deadline";
+    private static final String ARG_DEADLINE_STATUS = "deadline_status";
     private static final String ARG_REMINDER_MINUTES = "reminder_minutes";
     private static final String ARG_SOURCE_TYPE = "source_type";
     private static final String ARG_EVIDENCE_TEXT = "evidence_text";
@@ -52,6 +58,7 @@ public class ConfirmFragment extends Fragment {
     private static final String ARG_CLARIFICATION_QUESTIONS = "clarification_questions";
     private static final String ARG_SUBTASKS = "subtasks";
     private static final String ARG_CONFIDENCE_JSON = "confidence_json";
+    private static final String ARG_FIELD_SOURCES_JSON = "field_sources_json";
     private static final String ARG_MATERIALS = "materials";
     private static final String ARG_URGENCY = "urgency";
 
@@ -83,15 +90,22 @@ public class ConfirmFragment extends Fragment {
     private TextView submitEntryConfidenceText;
     // 材料清单
     private LinearLayout materialsBlock;
-    private TextView materialsText;
+    private EditText subtasksEditText;
+    private EditText materialsText;
     private ConfirmViewModel viewModel;
     private Observer<AppResult<SaveCardResult>> saveObserver;
     private Observer<AppResult<PlanPreview>> planPreviewObserver;
     private ArrayList<String> suggestedSubtasks;
     private ArrayList<String> materials;
     private boolean deadlineTimeDefaulted;
+    private boolean deadlineMissing;
     private boolean submitEntryMissing;
     private String confidenceJson;
+    private String fieldSourcesJson;
+    private String initialTitle;
+    private String initialSubject;
+    private String initialDeadlineText;
+    private String initialSubmitEntry;
     private PlanPreview latestPlanPreview;
     private long previewDeadline;
     private int previewDuration;
@@ -104,6 +118,7 @@ public class ConfirmFragment extends Fragment {
         args.putString(ARG_TITLE, result.getTitle());
         args.putString(ARG_SUBJECT, result.getSubject());
         args.putLong(ARG_DEADLINE, result.getDeadline());
+        args.putString(ARG_DEADLINE_STATUS, result.getDeadlineStatus());
         args.putInt(ARG_REMINDER_MINUTES, result.getReminderBeforeMinutes());
         args.putString(ARG_SOURCE_TYPE, result.getSourceType());
         args.putString(ARG_EVIDENCE_TEXT, result.getEvidenceText());
@@ -114,6 +129,7 @@ public class ConfirmFragment extends Fragment {
         args.putStringArrayList(ARG_CLARIFICATION_QUESTIONS, new ArrayList<>(result.getClarificationQuestions()));
         args.putStringArrayList(ARG_SUBTASKS, new ArrayList<>(result.getSuggestedSubtasks()));
         args.putString(ARG_CONFIDENCE_JSON, result.getConfidenceJson());
+        args.putString(ARG_FIELD_SOURCES_JSON, result.getFieldSourcesJson());
         args.putStringArrayList(ARG_MATERIALS, new ArrayList<>(result.getMaterials()));
         args.putString(ARG_URGENCY, result.getUrgency());
         fragment.setArguments(args);
@@ -125,6 +141,8 @@ public class ConfirmFragment extends Fragment {
         View view = inflater.inflate(R.layout.fragment_confirm, container, false);
         bindViews(view);
         setupInitialValues();
+        setupDeadlineValidation();
+        setupEditableEvidenceTracking();
         setupViewModel();
         saveButton.setOnClickListener(button -> saveEditedResult());
         previewPlanButton.setOnClickListener(button -> previewPlan());
@@ -177,6 +195,7 @@ public class ConfirmFragment extends Fragment {
         submitEntryConfidenceText = view.findViewById(R.id.confirmSubmitEntryConfidence);
         // 材料清单
         materialsBlock = view.findViewById(R.id.confirmMaterialsBlock);
+        subtasksEditText = view.findViewById(R.id.confirmSubtasksEditText);
         materialsText = view.findViewById(R.id.confirmMaterialsText);
     }
 
@@ -187,7 +206,8 @@ public class ConfirmFragment extends Fragment {
         }
         titleEditText.setText(args.getString(ARG_TITLE));
         subjectEditText.setText(args.getString(ARG_SUBJECT));
-        deadlineEditText.setText(formatDeadline(args.getLong(ARG_DEADLINE)));
+        long recognizedDeadline = args.getLong(ARG_DEADLINE);
+        deadlineEditText.setText(recognizedDeadline > 0L ? formatDeadline(recognizedDeadline) : "");
         reminderEditText.setText(String.valueOf(args.getInt(ARG_REMINDER_MINUTES)));
         durationEditText.setText(R.string.confirm_default_duration);
         submitEntryEditText.setText(args.getString(ARG_SUBMIT_ENTRY));
@@ -208,15 +228,22 @@ public class ConfirmFragment extends Fragment {
         if (suggestedSubtasks == null) {
             suggestedSubtasks = new ArrayList<>();
         }
+        subtasksEditText.setText(joinLinesWithoutBullets(suggestedSubtasks));
         deadlineTimeDefaulted = args.getBoolean(ARG_DEADLINE_TIME_DEFAULTED);
+        deadlineMissing = DeadlineStatus.MISSING.equals(args.getString(ARG_DEADLINE_STATUS));
         submitEntryMissing = args.getBoolean(ARG_SUBMIT_ENTRY_MISSING);
         renderClarificationQuestions(args.getStringArrayList(ARG_CLARIFICATION_QUESTIONS));
         // 置信度
         confidenceJson = args.getString(ARG_CONFIDENCE_JSON);
-        renderConfidenceTags(confidenceJson);
+        fieldSourcesJson = args.getString(ARG_FIELD_SOURCES_JSON);
+        renderFieldEvidenceTags(fieldSourcesJson);
         // 材料清单
         materials = args.getStringArrayList(ARG_MATERIALS);
         renderMaterials(materials);
+        initialTitle = normalizedText(titleEditText);
+        initialSubject = normalizedText(subjectEditText);
+        initialDeadlineText = normalizedText(deadlineEditText);
+        initialSubmitEntry = normalizedText(submitEntryEditText);
     }
 
     private void setupViewModel() {
@@ -231,9 +258,23 @@ public class ConfirmFragment extends Fragment {
     }
 
     private void saveEditedResult() {
+        String title = normalizedText(titleEditText);
+        if (!LearningCardValidator.isValidTitle(title)) {
+            showMessage(R.string.confirm_title_error);
+            return;
+        }
         Long deadline = parseDeadline(deadlineEditText.getText().toString());
         if (deadline == null) {
             showMessage(R.string.confirm_deadline_error);
+            return;
+        }
+        if (deadline <= System.currentTimeMillis()) {
+            showMessage(R.string.confirm_deadline_past_error);
+            return;
+        }
+        Integer reminderMinutes = parseReminderMinutes();
+        if (!LearningCardValidator.isValidReminderMinutes(reminderMinutes)) {
+            showMessage(R.string.confirm_reminder_error);
             return;
         }
         Integer durationMinutes = parseDurationMinutes();
@@ -245,21 +286,34 @@ public class ConfirmFragment extends Fragment {
         if (usePlanCheckBox.isChecked() && plannedSlot == null) {
             return;
         }
+        boolean deadlineEdited = hasChanged(
+                initialDeadlineText,
+                normalizedText(deadlineEditText)
+        );
+        boolean effectiveTimeDefaulted = deadlineTimeDefaulted && !deadlineEdited;
         RecognitionResult result = new RecognitionResult();
         result.setRawText(sourceText.getText().toString());
-        result.setTitle(titleEditText.getText().toString());
-        result.setSubject(subjectEditText.getText().toString());
+        result.setTitle(title);
+        result.setSubject(normalizedText(subjectEditText));
         result.setDeadline(deadline);
-        result.setReminderBeforeMinutes(parseReminderMinutes());
+        result.setDeadlineStatus(deadlineMissing || deadlineEdited
+                ? DeadlineStatus.USER_CONFIRMED
+                : getArguments().getString(ARG_DEADLINE_STATUS, DeadlineStatus.EXPLICIT));
+        result.setReminderBeforeMinutes(reminderMinutes);
         result.setSourceType(readFormattedValue(sourceTypeText.getText().toString(), "来源："));
         result.setEvidenceText(readFormattedValue(evidenceText.getText().toString(), "证据："));
-        result.setAiInference(readFormattedValue(aiInferenceText.getText().toString(), "AI推断："));
-        result.setSubmitEntry(submitEntryEditText.getText().toString().trim());
-        result.setDeadlineTimeDefaulted(deadlineTimeDefaulted);
+        result.setAiInference(buildAiInference(deadline));
+        result.setSubmitEntry(normalizedText(submitEntryEditText));
+        result.setDeadlineTimeDefaulted(effectiveTimeDefaulted);
         result.setSubmitEntryMissing(submitEntryMissing && result.getSubmitEntry().isEmpty());
-        result.setClarificationQuestions(buildCurrentClarificationNotes(result.getSubmitEntry()));
+        result.setClarificationQuestions(buildCurrentClarificationNotes(
+                result.getSubmitEntry(), effectiveTimeDefaulted
+        ));
+        suggestedSubtasks = parseEditableList(subtasksEditText.getText().toString(), 12);
         result.setSuggestedSubtasks(suggestedSubtasks);
         result.setConfidenceJson(confidenceJson);
+        result.setFieldSourcesJson(buildCurrentFieldSourcesJson());
+        materials = parseEditableList(materialsText.getText().toString(), 6);
         result.setMaterials(materials);
         result.setUrgency(getArguments() != null ? getArguments().getString(ARG_URGENCY, "normal") : "normal");
         viewModel.saveRecognitionResult(
@@ -274,6 +328,10 @@ public class ConfirmFragment extends Fragment {
         Long deadline = parseDeadline(deadlineEditText.getText().toString());
         if (deadline == null) {
             showMessage(R.string.confirm_deadline_error);
+            return;
+        }
+        if (deadline <= System.currentTimeMillis()) {
+            showMessage(R.string.confirm_deadline_past_error);
             return;
         }
         Integer durationMinutes = parseDurationMinutes();
@@ -329,7 +387,12 @@ public class ConfirmFragment extends Fragment {
             ((MainActivity) getActivity()).openTaskPage();
             return;
         }
-        messageText.setText(result.getMessage() == null ? getString(R.string.confirm_save_error) : result.getMessage());
+        String errorMessage = AppConstants.ERROR_TASK_CREATE_INVALID.equals(result.getMessage())
+                ? getString(R.string.confirm_save_invalid)
+                : result.getMessage() == null
+                ? getString(R.string.confirm_save_error)
+                : result.getMessage();
+        messageText.setText(errorMessage);
         messageText.setVisibility(View.VISIBLE);
     }
 
@@ -470,40 +533,122 @@ public class ConfirmFragment extends Fragment {
         messageText.setVisibility(View.VISIBLE);
     }
 
-    /**
-     * 根据置信度JSON在各字段旁显示置信度标签。
-     * 高(≥0.8)绿色 / 中(0.5~0.8)橙色 / 低(<0.5)红色
-     */
-    private void renderConfidenceTags(String confidenceJsonStr) {
-        if (confidenceJsonStr == null || confidenceJsonStr.isEmpty()) {
+    /** 展示字段来自原文、规则还是AI推断；不把模型自评数值伪装成统计置信度。 */
+    private void renderFieldEvidenceTags(String sourcesJson) {
+        if (sourcesJson == null || sourcesJson.isEmpty()) {
             return;
         }
         try {
-            JSONObject conf = new JSONObject(confidenceJsonStr);
-            setConfidenceTag(titleConfidenceText, conf.optDouble("title", 0.7));
-            setConfidenceTag(subjectConfidenceText, conf.optDouble("subject", 0.7));
-            setConfidenceTag(deadlineConfidenceText, conf.optDouble("deadline", 0.7));
-            setConfidenceTag(submitEntryConfidenceText, conf.optDouble("submit_entry", 0.5));
+            JSONObject sources = new JSONObject(sourcesJson);
+            setEvidenceTag(titleConfidenceText, sources.optString("title", FieldEvidenceSource.MISSING));
+            setEvidenceTag(subjectConfidenceText, sources.optString("subject", FieldEvidenceSource.MISSING));
+            setEvidenceTag(deadlineConfidenceText, sources.optString("deadline", FieldEvidenceSource.MISSING));
+            setEvidenceTag(submitEntryConfidenceText, sources.optString("submit_entry", FieldEvidenceSource.MISSING));
         } catch (Exception e) {
-            Log.e(AppConstants.TAG, "Failed to parse confidence JSON", e);
+            Log.e(AppConstants.TAG, "Failed to parse field evidence JSON", e);
         }
     }
 
-    private void setConfidenceTag(TextView tagView, double confidence) {
-        if (tagView == null) return;
+    private void updateEditedEvidenceTags() {
+        JSONObject sources = parseFieldSources();
+        setEvidenceTag(
+                titleConfidenceText,
+                resolvedSource(sources, "title", hasChanged(initialTitle, normalizedText(titleEditText)))
+        );
+        setEvidenceTag(
+                subjectConfidenceText,
+                resolvedSource(sources, "subject", hasChanged(initialSubject, normalizedText(subjectEditText)))
+        );
+        boolean deadlineConfirmed = hasChanged(initialDeadlineText, normalizedText(deadlineEditText))
+                || (deadlineMissing && !normalizedText(deadlineEditText).isEmpty());
+        setEvidenceTag(
+                deadlineConfidenceText,
+                resolvedSource(sources, "deadline", deadlineConfirmed)
+        );
+        setEvidenceTag(
+                submitEntryConfidenceText,
+                resolvedSource(
+                        sources,
+                        "submit_entry",
+                        hasChanged(initialSubmitEntry, normalizedText(submitEntryEditText))
+                )
+        );
+    }
+
+    private String buildCurrentFieldSourcesJson() {
+        JSONObject sources = parseFieldSources();
+        try {
+            sources.put("title", currentSource(sources, "title", initialTitle, titleEditText));
+            sources.put("subject", currentSource(sources, "subject", initialSubject, subjectEditText));
+            boolean deadlineConfirmed = hasChanged(
+                    initialDeadlineText, normalizedText(deadlineEditText)
+            ) || (deadlineMissing && !normalizedText(deadlineEditText).isEmpty());
+            sources.put("deadline", resolvedSource(sources, "deadline", deadlineConfirmed));
+            sources.put("submit_entry", currentSource(
+                    sources, "submit_entry", initialSubmitEntry, submitEntryEditText
+            ));
+        } catch (Exception exception) {
+            Log.e(AppConstants.TAG, "Failed to build confirmed field sources", exception);
+        }
+        return sources.toString();
+    }
+
+    private String currentSource(
+            JSONObject sources,
+            String field,
+            String initialValue,
+            EditText editText
+    ) {
+        return resolvedSource(
+                sources,
+                field,
+                hasChanged(initialValue, normalizedText(editText))
+        );
+    }
+
+    private String resolvedSource(JSONObject sources, String field, boolean userConfirmed) {
+        return userConfirmed
+                ? FieldEvidenceSource.USER_CONFIRMED
+                : sources.optString(field, FieldEvidenceSource.MISSING);
+    }
+
+    private JSONObject parseFieldSources() {
+        if (fieldSourcesJson == null || fieldSourcesJson.trim().isEmpty()) {
+            return new JSONObject();
+        }
+        try {
+            return new JSONObject(fieldSourcesJson);
+        } catch (Exception exception) {
+            Log.e(AppConstants.TAG, "Failed to parse field sources", exception);
+            return new JSONObject();
+        }
+    }
+
+    private void setEvidenceTag(TextView tagView, String source) {
+        if (tagView == null) {
+            return;
+        }
         String label;
         int bgColor;
         int textColor;
-        if (confidence >= 0.8) {
-            label = getString(R.string.confirm_confidence_high);
+        if (FieldEvidenceSource.EXPLICIT_TEXT.equals(source)) {
+            label = getString(R.string.confirm_evidence_explicit);
             bgColor = getResources().getColor(R.color.color_success_soft);
             textColor = getResources().getColor(R.color.color_success);
-        } else if (confidence >= 0.5) {
-            label = getString(R.string.confirm_confidence_review);
+        } else if (FieldEvidenceSource.RULE_DERIVED.equals(source)) {
+            label = getString(R.string.confirm_evidence_rule);
             bgColor = getResources().getColor(R.color.color_warning_soft);
             textColor = getResources().getColor(R.color.color_warning);
+        } else if (FieldEvidenceSource.AI_INFERRED.equals(source)) {
+            label = getString(R.string.confirm_evidence_ai);
+            bgColor = getResources().getColor(R.color.color_warning_soft);
+            textColor = getResources().getColor(R.color.color_warning);
+        } else if (FieldEvidenceSource.USER_CONFIRMED.equals(source)) {
+            label = getString(R.string.confirm_evidence_user_confirmed);
+            bgColor = getResources().getColor(R.color.color_primary_soft);
+            textColor = getResources().getColor(R.color.color_primary);
         } else {
-            label = getString(R.string.confirm_confidence_low);
+            label = getString(R.string.confirm_evidence_missing);
             bgColor = getResources().getColor(R.color.color_danger_soft);
             textColor = getResources().getColor(R.color.color_danger);
         }
@@ -517,25 +662,95 @@ public class ConfirmFragment extends Fragment {
     }
 
     private void renderMaterials(ArrayList<String> materialsList) {
-        if (materialsList == null || materialsList.isEmpty()) {
-            if (materialsBlock != null) materialsBlock.setVisibility(View.GONE);
-            return;
-        }
         if (materialsBlock != null) materialsBlock.setVisibility(View.VISIBLE);
         if (materialsText != null) {
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < materialsList.size(); i++) {
-                if (i > 0) sb.append("、");
-                sb.append(materialsList.get(i));
-            }
-            materialsText.setText(sb.toString());
+            materialsText.setText(joinLinesWithoutBullets(materialsList));
         }
+    }
+
+    private ArrayList<String> parseEditableList(String value, int maxItems) {
+        ArrayList<String> result = new ArrayList<>();
+        if (value == null) {
+            return result;
+        }
+        for (String item : value.split("[\\n,，、;；]+")) {
+            String normalized = item.trim();
+            if (!normalized.isEmpty() && !result.contains(normalized)) {
+                result.add(normalized);
+            }
+            if (result.size() >= maxItems) {
+                break;
+            }
+        }
+        return result;
+    }
+
+    private String joinLinesWithoutBullets(ArrayList<String> values) {
+        if (values == null || values.isEmpty()) {
+            return "";
+        }
+        StringBuilder result = new StringBuilder();
+        for (String value : values) {
+            if (result.length() > 0) {
+                result.append('\n');
+            }
+            result.append(value);
+        }
+        return result.toString();
     }
 
     private String formatDeadline(long deadline) {
         SimpleDateFormat formatter = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA);
         formatter.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
         return formatter.format(new Date(deadline));
+    }
+
+    private void setupDeadlineValidation() {
+        updateDeadlineActions();
+        deadlineEditText.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence text, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence text, int start, int before, int count) {
+                updateDeadlineActions();
+                updateEditedEvidenceTags();
+            }
+
+            @Override
+            public void afterTextChanged(Editable editable) {
+            }
+        });
+    }
+
+    private void setupEditableEvidenceTracking() {
+        TextWatcher watcher = new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence text, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence text, int start, int before, int count) {
+                updateEditedEvidenceTags();
+            }
+
+            @Override
+            public void afterTextChanged(Editable editable) {
+            }
+        };
+        titleEditText.addTextChangedListener(watcher);
+        subjectEditText.addTextChangedListener(watcher);
+        submitEntryEditText.addTextChangedListener(watcher);
+        updateEditedEvidenceTags();
+    }
+
+    private void updateDeadlineActions() {
+        Long deadline = parseDeadline(deadlineEditText.getText().toString());
+        saveButton.setEnabled(deadline != null);
+        previewPlanButton.setEnabled(
+                deadline != null && deadline > System.currentTimeMillis()
+        );
     }
 
     private Long parseDeadline(String value) {
@@ -550,12 +765,24 @@ public class ConfirmFragment extends Fragment {
         }
     }
 
-    private int parseReminderMinutes() {
+    private Integer parseReminderMinutes() {
         try {
             return Integer.parseInt(reminderEditText.getText().toString());
         } catch (Exception exception) {
-            return 60;
+            return null;
         }
+    }
+
+    private String normalizedText(EditText editText) {
+        return editText == null || editText.getText() == null
+                ? ""
+                : editText.getText().toString().trim();
+    }
+
+    private boolean hasChanged(String initialValue, String currentValue) {
+        String initial = initialValue == null ? "" : initialValue.trim();
+        String current = currentValue == null ? "" : currentValue.trim();
+        return !initial.equals(current);
     }
 
     private String orDefault(String value, String fallback) {
@@ -590,6 +817,9 @@ public class ConfirmFragment extends Fragment {
         if (deadlineTimeDefaulted) {
             addQuestion(displayQuestions, getString(R.string.confirm_deadline_default_question));
         }
+        if (deadlineMissing) {
+            addQuestion(displayQuestions, getString(R.string.confirm_deadline_missing_question));
+        }
         if (submitEntryMissing) {
             addQuestion(displayQuestions, getString(R.string.confirm_submit_entry_missing_question));
         }
@@ -601,9 +831,12 @@ public class ConfirmFragment extends Fragment {
         clarificationText.setText(joinLines(displayQuestions));
     }
 
-    private ArrayList<String> buildCurrentClarificationNotes(String submitEntry) {
+    private ArrayList<String> buildCurrentClarificationNotes(
+            String submitEntry,
+            boolean effectiveTimeDefaulted
+    ) {
         ArrayList<String> notes = new ArrayList<>();
-        if (deadlineTimeDefaulted) {
+        if (effectiveTimeDefaulted) {
             addQuestion(notes, getString(R.string.confirm_deadline_default_note));
         }
         if (submitEntryMissing && (submitEntry == null || submitEntry.trim().isEmpty())) {

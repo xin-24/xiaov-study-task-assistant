@@ -9,6 +9,14 @@ import java.util.List;
 public interface FocusRepository {
     void startFocusSession(long cardId, int plannedMinutes, AppCallback<FocusSession> callback);
 
+    void startFocusSession(
+            long cardId,
+            int plannedMinutes,
+            long expectedUpdatedAt,
+            String operationId,
+            AppCallback<FocusSession> callback
+    );
+
     void getActiveFocusSession(AppCallback<FocusSession> callback);
 
     void getFocusHistory(AppCallback<List<FocusSession>> callback);

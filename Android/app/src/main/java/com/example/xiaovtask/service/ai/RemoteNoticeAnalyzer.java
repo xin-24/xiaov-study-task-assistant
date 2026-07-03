@@ -7,6 +7,7 @@ import android.util.Log;
 import com.example.xiaovtask.common.AppCallback;
 import com.example.xiaovtask.common.AppResult;
 import com.example.xiaovtask.constant.AppConstants;
+import com.example.xiaovtask.constant.DeadlineStatus;
 import com.example.xiaovtask.model.RecognitionResult;
 import com.example.xiaovtask.service.auth.AuthHeaderProvider;
 import com.example.xiaovtask.util.AppExecutors;
@@ -289,6 +290,10 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
         result.setTitle(jsonObject.optString("title", ""));
         result.setSubject(jsonObject.optString("subject", ""));
         result.setDeadline(deadline);
+        result.setDeadlineStatus(jsonObject.optString(
+                "deadline_status",
+                deadline > 0L ? DeadlineStatus.EXPLICIT : DeadlineStatus.MISSING
+        ));
         result.setReminderBeforeMinutes(jsonObject.optInt("reminder_before_minutes", 60));
         result.setSourceType(jsonObject.optString("source_type", fallbackSourceType));
         result.setEvidenceText(readEvidenceText(jsonObject.optString("evidence_text", ""), rawText));
@@ -313,6 +318,10 @@ public class RemoteNoticeAnalyzer implements NoticeAnalyzer {
         JSONObject confidenceObj = jsonObject.optJSONObject("confidence");
         if (confidenceObj != null) {
             result.setConfidenceJson(confidenceObj.toString());
+        }
+        JSONObject fieldSources = jsonObject.optJSONObject("field_sources");
+        if (fieldSources != null) {
+            result.setFieldSourcesJson(fieldSources.toString());
         }
         // 材料清单
         result.setMaterials(readStringList(jsonObject.optJSONArray("materials")));

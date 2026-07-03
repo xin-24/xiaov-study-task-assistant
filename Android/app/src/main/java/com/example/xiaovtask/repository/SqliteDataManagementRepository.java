@@ -14,7 +14,9 @@ import com.example.xiaovtask.data.local.DBHelper;
 import com.example.xiaovtask.data.local.FocusSessionDao;
 import com.example.xiaovtask.data.local.ReminderDao;
 import com.example.xiaovtask.data.local.SubTaskDao;
+import com.example.xiaovtask.data.local.StudyPlanBlockDao;
 import com.example.xiaovtask.data.local.TaskDao;
+import com.example.xiaovtask.data.local.TaskOperationDao;
 import com.example.xiaovtask.model.ClearLearningDataResult;
 import com.example.xiaovtask.model.FocusSession;
 import com.example.xiaovtask.model.LearningActionCard;
@@ -40,6 +42,8 @@ public class SqliteDataManagementRepository implements DataManagementRepository 
     private final ReminderDao reminderDao;
     private final FocusSessionDao focusSessionDao;
     private final ChatMessageDao chatMessageDao;
+    private final TaskOperationDao taskOperationDao;
+    private final StudyPlanBlockDao studyPlanBlockDao;
     private final ReminderScheduler reminderScheduler;
     private final AppExecutors appExecutors;
 
@@ -51,6 +55,8 @@ public class SqliteDataManagementRepository implements DataManagementRepository 
             ReminderDao reminderDao,
             FocusSessionDao focusSessionDao,
             ChatMessageDao chatMessageDao,
+            TaskOperationDao taskOperationDao,
+            StudyPlanBlockDao studyPlanBlockDao,
             ReminderScheduler reminderScheduler,
             AppExecutors appExecutors
     ) {
@@ -61,6 +67,8 @@ public class SqliteDataManagementRepository implements DataManagementRepository 
         this.reminderDao = reminderDao;
         this.focusSessionDao = focusSessionDao;
         this.chatMessageDao = chatMessageDao;
+        this.taskOperationDao = taskOperationDao;
+        this.studyPlanBlockDao = studyPlanBlockDao;
         this.reminderScheduler = reminderScheduler;
         this.appExecutors = appExecutors;
     }
@@ -225,6 +233,8 @@ public class SqliteDataManagementRepository implements DataManagementRepository 
             reminderDao.deleteAllReminders(db);
             focusSessionDao.deleteAllSessions(db);
             chatMessageDao.deleteAllMessages(db);
+            taskOperationDao.deleteAll(db);
+            studyPlanBlockDao.deleteAll(db);
             taskDao.deleteAllCards(db);
             db.setTransactionSuccessful();
         } catch (Exception exception) {

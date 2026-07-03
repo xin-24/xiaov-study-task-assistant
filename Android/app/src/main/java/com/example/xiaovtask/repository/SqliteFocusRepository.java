@@ -8,13 +8,17 @@ import com.example.xiaovtask.common.AppResult;
 import com.example.xiaovtask.constant.AppConstants;
 import com.example.xiaovtask.constant.FocusSessionStatus;
 import com.example.xiaovtask.constant.TaskStatus;
+import com.example.xiaovtask.constant.TaskOperationType;
 import com.example.xiaovtask.data.local.DBHelper;
 import com.example.xiaovtask.data.local.FocusSessionDao;
 import com.example.xiaovtask.data.local.TaskDao;
+import com.example.xiaovtask.data.local.TaskOperationDao;
 import com.example.xiaovtask.model.FocusSession;
 import com.example.xiaovtask.model.LearningActionCard;
+import com.example.xiaovtask.model.TaskOperationRecord;
 import com.example.xiaovtask.util.AppExecutors;
 import com.example.xiaovtask.util.FocusDurationCalculator;
+import com.example.xiaovtask.util.TaskMutationPolicy;
 
 import java.util.List;
 
@@ -25,6 +29,7 @@ public class SqliteFocusRepository implements FocusRepository {
     private final DBHelper dbHelper;
     private final FocusSessionDao focusSessionDao;
     private final TaskDao taskDao;
+    private final TaskOperationDao taskOperationDao;
     private final AppExecutors appExecutors;
     private final FocusDurationCalculator durationCalculator;
 
@@ -32,20 +37,35 @@ public class SqliteFocusRepository implements FocusRepository {
             DBHelper dbHelper,
             FocusSessionDao focusSessionDao,
             TaskDao taskDao,
+            TaskOperationDao taskOperationDao,
             AppExecutors appExecutors,
             FocusDurationCalculator durationCalculator
     ) {
         this.dbHelper = dbHelper;
         this.focusSessionDao = focusSessionDao;
         this.taskDao = taskDao;
+        this.taskOperationDao = taskOperationDao;
         this.appExecutors = appExecutors;
         this.durationCalculator = durationCalculator;
     }
 
     @Override
     public void startFocusSession(long cardId, int plannedMinutes, AppCallback<FocusSession> callback) {
+        startFocusSession(cardId, plannedMinutes, 0L, null, callback);
+    }
+
+    @Override
+    public void startFocusSession(
+            long cardId,
+            int plannedMinutes,
+            long expectedUpdatedAt,
+            String operationId,
+            AppCallback<FocusSession> callback
+    ) {
         appExecutors.mainThread(() -> callback.onResult(AppResult.loading()));
-        appExecutors.diskIO(() -> startSession(cardId, plannedMinutes, callback));
+        appExecutors.diskIO(() -> startSession(
+                cardId, plannedMinutes, expectedUpdatedAt, operationId, callback
+        ));
     }
 
     @Override
@@ -114,7 +134,13 @@ public class SqliteFocusRepository implements FocusRepository {
         appExecutors.diskIO(() -> finishSession(sessionId, completed, callback));
     }
 
-    private void startSession(long cardId, int plannedMinutes, AppCallback<FocusSession> callback) {
+    private void startSession(
+            long cardId,
+            int plannedMinutes,
+            long expectedUpdatedAt,
+            String operationId,
+            AppCallback<FocusSession> callback
+    ) {
         if (plannedMinutes <= 0) {
             reportInvalidState("FOCUS_INVALID_DURATION", callback);
             return;
@@ -127,6 +153,21 @@ public class SqliteFocusRepository implements FocusRepository {
             db.beginTransaction();
             transactionStarted = true;
 
+            TaskOperationRecord replay = taskOperationDao.getById(db, operationId);
+            if (replay != null) {
+                if (!TaskOperationType.START_FOCUS.equals(replay.getActionType())) {
+                    reportInvalidState("OPERATION_ID_CONFLICT", callback);
+                    return;
+                }
+                FocusSession replaySession = focusSessionDao.getSessionById(db, replay.getTargetId());
+                if (replaySession == null) {
+                    reportInvalidState("FOCUS_SESSION_UNAVAILABLE", callback);
+                    return;
+                }
+                appExecutors.mainThread(() -> callback.onResult(AppResult.success(replaySession)));
+                return;
+            }
+
             if (focusSessionDao.getActiveSession(db) != null) {
                 reportInvalidState("FOCUS_ALREADY_ACTIVE", callback);
                 return;
@@ -135,6 +176,10 @@ public class SqliteFocusRepository implements FocusRepository {
             LearningActionCard card = taskDao.getCardById(db, cardId);
             if (!canStartFocus(card)) {
                 reportInvalidState("FOCUS_TASK_UNAVAILABLE", callback);
+                return;
+            }
+            if (!TaskMutationPolicy.versionMatches(card.getUpdatedAt(), expectedUpdatedAt)) {
+                reportInvalidState("TASK_STATE_CHANGED", callback);
                 return;
             }
 
@@ -154,6 +199,10 @@ public class SqliteFocusRepository implements FocusRepository {
                     0L
             );
             long sessionId = focusSessionDao.insertSession(db, source);
+            taskOperationDao.insertSuccess(
+                    db, operationId, TaskOperationType.START_FOCUS, sessionId,
+                    plannedMinutes, "FOCUS_STARTED", now
+            );
             db.setTransactionSuccessful();
             FocusSession savedSession = new FocusSession(
                     sessionId,

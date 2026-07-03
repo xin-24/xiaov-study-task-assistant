@@ -1,10 +1,16 @@
 package com.example.xiaovtask.ui.ask;
 
+import android.Manifest;
+import android.annotation.SuppressLint;
 import android.animation.Animator;
 import android.app.AlertDialog;
 import android.app.Fragment;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.format.DateFormat;
+import android.text.format.DateUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -16,19 +22,30 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.core.content.ContextCompat;
 import androidx.lifecycle.Observer;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.xiaovtask.R;
 import com.example.xiaovtask.common.AppResult;
+import com.example.xiaovtask.constant.AppConstants;
+import com.example.xiaovtask.constant.TaskMatchType;
 import com.example.xiaovtask.di.ServiceLocator;
 import com.example.xiaovtask.model.ChatMessage;
+import com.example.xiaovtask.model.FocusSession;
+import com.example.xiaovtask.model.PlanTaskResult;
 import com.example.xiaovtask.model.ProactivePrompt;
+import com.example.xiaovtask.model.SaveCardResult;
+import com.example.xiaovtask.model.StudyPlanApplyResult;
+import com.example.xiaovtask.model.StudyPlanItem;
 import com.example.xiaovtask.model.TaskAction;
+import com.example.xiaovtask.model.TaskSelectionRequest;
+import com.example.xiaovtask.ui.HoldToTalkTouchController;
 import com.example.xiaovtask.ui.main.MainActivity;
 import com.example.xiaovtask.util.LoadingAnimationUtil;
 import com.example.xiaovtask.util.ProactivePromptTextFormatter;
+import com.google.android.material.button.MaterialButton;
 
 import java.util.List;
 
@@ -44,7 +61,8 @@ public class AskVFragment extends Fragment {
     private ProgressBar progressBar;
     private Button sendButton;
     private Button clearButton;
-    private Button voiceInputButton;
+    private MaterialButton voiceInputButton;
+    private TextView voiceStatusText;
     private LinearLayout proactivePromptBlock;
     private TextView proactivePromptText;
     private ChatMessageAdapter messageAdapter;
@@ -52,13 +70,20 @@ public class AskVFragment extends Fragment {
     private Observer<AppResult<List<ChatMessage>>> messageObserver;
     private Observer<TaskAction> actionObserver;
     private Observer<String> taskOperationObserver;
+    private Observer<PlanTaskResult> planExecutionObserver;
+    private Observer<SaveCardResult> createTaskObserver;
+    private Observer<FocusSession> focusSessionObserver;
+    private Observer<TaskSelectionRequest> taskSelectionObserver;
+    private Observer<StudyPlanApplyResult> studyPlanObserver;
     private Observer<AppResult<ProactivePrompt>> proactivePromptObserver;
     private Observer<AppResult<Uri>> voiceRecordingObserver;
     private Observer<AppResult<String>> voiceTranscriptionObserver;
     private boolean chatBusy;
     private boolean hasMessages;
     private boolean voiceBusy;
-    private boolean voiceCanStop;
+    private boolean voiceHoldActive;
+    private boolean voiceCancelPending;
+    private HoldToTalkTouchController holdToTalkController;
     private Animator loadingAnimator;
 
     @Override
@@ -76,7 +101,7 @@ public class AskVFragment extends Fragment {
             return true;
         });
         clearButton.setOnClickListener(button -> showClearDialog());
-        voiceInputButton.setOnClickListener(button -> toggleVoiceRecording());
+        setupHoldToTalk();
         emptyActionButton.setOnClickListener(button -> applySuggestedQuestion());
         viewModel.loadMessages();
         viewModel.loadProactivePrompt();
@@ -85,6 +110,9 @@ public class AskVFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        if (holdToTalkController != null) {
+            holdToTalkController.reset();
+        }
         if (viewModel != null) {
             viewModel.cancelVoiceRecording();
         }
@@ -96,6 +124,21 @@ public class AskVFragment extends Fragment {
         }
         if (viewModel != null && taskOperationObserver != null) {
             viewModel.getTaskOperationResult().removeObserver(taskOperationObserver);
+        }
+        if (viewModel != null && planExecutionObserver != null) {
+            viewModel.getPlanExecutionResult().removeObserver(planExecutionObserver);
+        }
+        if (viewModel != null && createTaskObserver != null) {
+            viewModel.getCreateTaskResult().removeObserver(createTaskObserver);
+        }
+        if (viewModel != null && focusSessionObserver != null) {
+            viewModel.getFocusSessionResult().removeObserver(focusSessionObserver);
+        }
+        if (viewModel != null && taskSelectionObserver != null) {
+            viewModel.getTaskSelectionRequest().removeObserver(taskSelectionObserver);
+        }
+        if (viewModel != null && studyPlanObserver != null) {
+            viewModel.getStudyPlanResult().removeObserver(studyPlanObserver);
         }
         if (viewModel != null && proactivePromptObserver != null) {
             viewModel.getProactivePromptResult().removeObserver(proactivePromptObserver);
@@ -125,6 +168,7 @@ public class AskVFragment extends Fragment {
         sendButton = view.findViewById(R.id.askSendButton);
         clearButton = view.findViewById(R.id.askClearButton);
         voiceInputButton = view.findViewById(R.id.askVoiceInputButton);
+        voiceStatusText = view.findViewById(R.id.askVoiceStatusText);
         proactivePromptBlock = view.findViewById(R.id.askProactivePromptBlock);
         proactivePromptText = view.findViewById(R.id.askProactivePromptText);
     }
@@ -144,6 +188,7 @@ public class AskVFragment extends Fragment {
         viewModel = new AskVViewModel(
                 ServiceLocator.provideChatRepository(),
                 ServiceLocator.provideTaskRepository(),
+                ServiceLocator.provideFocusRepository(),
                 ServiceLocator.provideAskVService(),
                 ServiceLocator.provideProactivePromptRepository(),
                 ServiceLocator.provideAsrService(),
@@ -155,6 +200,16 @@ public class AskVFragment extends Fragment {
         viewModel.getActionResult().observeForever(actionObserver);
         taskOperationObserver = this::showTaskOperationResult;
         viewModel.getTaskOperationResult().observeForever(taskOperationObserver);
+        planExecutionObserver = this::renderPlanExecutionResult;
+        viewModel.getPlanExecutionResult().observeForever(planExecutionObserver);
+        createTaskObserver = this::renderCreateTaskResult;
+        viewModel.getCreateTaskResult().observeForever(createTaskObserver);
+        focusSessionObserver = this::renderFocusSessionResult;
+        viewModel.getFocusSessionResult().observeForever(focusSessionObserver);
+        taskSelectionObserver = this::showTaskSelection;
+        viewModel.getTaskSelectionRequest().observeForever(taskSelectionObserver);
+        studyPlanObserver = this::renderStudyPlanResult;
+        viewModel.getStudyPlanResult().observeForever(studyPlanObserver);
         proactivePromptObserver = this::renderProactivePrompt;
         viewModel.getProactivePromptResult().observeForever(proactivePromptObserver);
         voiceRecordingObserver = this::renderVoiceRecordingResult;
@@ -294,61 +349,372 @@ public class AskVFragment extends Fragment {
     }
 
     private void showActionConfirmation(TaskAction action) {
-        if (getActivity() == null) return;
+        if (getActivity() == null) {
+            return;
+        }
+        if ("create_task".equals(action.getAction())) {
+            showCreateTaskConfirmation(action);
+            return;
+        }
+        if ("start_focus".equals(action.getAction())) {
+            showFocusSessionConfirmation(action);
+            return;
+        }
+        if ("plan_execution".equals(action.getAction())) {
+            showPlanExecutionConfirmation(action);
+            return;
+        }
+        if ("plan_study_day".equals(action.getAction())
+                || "replan_study_day".equals(action.getAction())) {
+            showStudyDayPlanConfirmation(action);
+            return;
+        }
         String actionLabel = getActionLabel(action.getAction());
         String target = action.getTargetTask();
         String message = target.isEmpty()
                 ? action.getReply()
-                : "检测到你要" + actionLabel + "「" + target + "」任务\n\n" + action.getReply();
+                : getString(R.string.ask_action_confirmation_format, actionLabel, target, action.getReply());
+        message = appendMatchEvidence(message, action);
 
         new AlertDialog.Builder(getActivity())
-                .setTitle("小V任务操作")
+                .setTitle(R.string.ask_action_confirmation_title)
                 .setMessage(message)
-                .setNegativeButton("取消", null)
-                .setPositiveButton("确认执行", (dialog, which) -> {
+                .setNegativeButton(R.string.common_cancel, (dialog, which) -> rejectProposal(action))
+                .setNeutralButton(R.string.ask_action_adjust, (dialog, which) -> prepareAdjustment(action))
+                .setPositiveButton(R.string.ask_action_confirmation_execute, (dialog, which) -> {
                     viewModel.executeTaskAction(action);
                 })
                 .show();
     }
 
-    private void toggleVoiceRecording() {
-        if (viewModel.isRecording()) {
-            viewModel.stopVoiceRecording();
+    private void showStudyDayPlanConfirmation(TaskAction action) {
+        StringBuilder timeline = new StringBuilder();
+        for (StudyPlanItem item : action.getStudyPlanItems()) {
+            if (timeline.length() > 0) {
+                timeline.append("\n\n");
+            }
+            String start = DateFormat.format(
+                    getString(R.string.ask_plan_time_pattern), item.getPlannedStart()
+            ).toString();
+            String end = DateFormat.format(
+                    getString(R.string.ask_plan_time_pattern), item.getPlannedEnd()
+            ).toString();
+            timeline.append(getString(
+                    R.string.ask_study_plan_item_format,
+                    start, end, item.getTaskTitle(), item.getFocusMinutes()
+            ));
+            if (item.getRemainingMinutes() > 0) {
+                timeline.append('\n').append(getString(
+                        R.string.ask_study_plan_workload_format,
+                        item.getAllocatedMinutes(), item.getRemainingMinutes()
+                ));
+            }
+            String reasons = formatPlanReasons(item.getReasonCodes());
+            if (!reasons.isEmpty()) {
+                timeline.append('\n').append(getString(
+                        R.string.ask_study_plan_reason_format, reasons
+                ));
+            }
+        }
+        timeline.append("\n\n").append(formatCoverage(action));
+        int title = "replan_study_day".equals(action.getAction())
+                ? R.string.ask_replan_confirmation_title
+                : R.string.ask_study_plan_confirmation_title;
+        String message = appendMatchEvidence(timeline.toString(), action);
+        new AlertDialog.Builder(getActivity())
+                .setTitle(title)
+                .setMessage(message)
+                .setNegativeButton(R.string.common_cancel, (dialog, which) -> rejectProposal(action))
+                .setNeutralButton(R.string.ask_action_adjust, (dialog, which) -> prepareAdjustment(action))
+                .setPositiveButton(R.string.ask_study_plan_confirmation_execute, (dialog, which) ->
+                        viewModel.executeTaskAction(action)
+                )
+                .show();
+    }
+
+    private void showTaskSelection(TaskSelectionRequest request) {
+        if (request == null || getActivity() == null || request.getCandidates().isEmpty()) {
             return;
+        }
+        String[] labels = new String[request.getCandidates().size()];
+        for (int i = 0; i < request.getCandidates().size(); i++) {
+            labels[i] = getString(
+                    R.string.ask_task_candidate_format,
+                    request.getCandidates().get(i).getTitle(),
+                    request.getCandidates().get(i).getCourse()
+            );
+        }
+        new AlertDialog.Builder(getActivity())
+                .setTitle(R.string.ask_task_selection_title)
+                .setItems(labels, (dialog, which) -> viewModel.confirmTaskSelection(
+                        request.getAction(), request.getCandidates().get(which).getId()
+                ))
+                .setNegativeButton(R.string.common_cancel, (dialog, which) ->
+                        rejectProposal(request.getAction()))
+                .show();
+    }
+
+    private void showCreateTaskConfirmation(TaskAction action) {
+        String deadline = DateFormat.format(
+                getString(R.string.ask_plan_time_pattern),
+                action.getDeadline()
+        ).toString();
+        String course = action.getCourse() == null || action.getCourse().trim().isEmpty()
+                ? getString(R.string.ask_create_task_course_unknown)
+                : action.getCourse().trim();
+        String message = getString(
+                R.string.ask_create_task_confirmation_format,
+                action.getTargetTask(),
+                course,
+                deadline,
+                action.getEstimatedDurationMinutes(),
+                action.getReminderBeforeMinutes(),
+                formatPlanSubtasks(action.getSubtasks())
+        );
+        new AlertDialog.Builder(getActivity())
+                .setTitle(R.string.ask_create_task_confirmation_title)
+                .setMessage(message)
+                .setNegativeButton(R.string.common_cancel, (dialog, which) -> rejectProposal(action))
+                .setNeutralButton(R.string.ask_action_adjust, (dialog, which) -> prepareAdjustment(action))
+                .setPositiveButton(R.string.ask_create_task_confirmation_execute, (dialog, which) ->
+                        viewModel.executeTaskAction(action)
+                )
+                .show();
+    }
+
+    private void showFocusSessionConfirmation(TaskAction action) {
+        String message = getString(
+                R.string.ask_focus_confirmation_format,
+                action.getTargetTask(),
+                action.getFocusMinutes()
+        );
+        message = appendMatchEvidence(message, action);
+        new AlertDialog.Builder(getActivity())
+                .setTitle(R.string.ask_focus_confirmation_title)
+                .setMessage(message)
+                .setNegativeButton(R.string.common_cancel, (dialog, which) -> rejectProposal(action))
+                .setNeutralButton(R.string.ask_action_adjust, (dialog, which) -> prepareAdjustment(action))
+                .setPositiveButton(R.string.ask_focus_confirmation_execute, (dialog, which) ->
+                        viewModel.executeTaskAction(action)
+                )
+                .show();
+    }
+
+    private void showPlanExecutionConfirmation(TaskAction action) {
+        String plannedStart = DateFormat.format(
+                getString(R.string.ask_plan_time_pattern),
+                action.getPlannedStart()
+        ).toString();
+        String message = getString(
+                R.string.ask_plan_confirmation_format,
+                action.getTargetTask(),
+                plannedStart,
+                action.getFocusMinutes(),
+                action.getReminderBeforeMinutes(),
+                formatPlanSubtasks(action.getSubtasks()),
+                action.getReply()
+        );
+        message = appendMatchEvidence(message, action);
+        new AlertDialog.Builder(getActivity())
+                .setTitle(R.string.ask_plan_confirmation_title)
+                .setMessage(message)
+                .setNegativeButton(R.string.common_cancel, (dialog, which) -> rejectProposal(action))
+                .setNeutralButton(R.string.ask_action_adjust, (dialog, which) -> prepareAdjustment(action))
+                .setPositiveButton(R.string.ask_plan_confirmation_execute, (dialog, which) ->
+                        viewModel.executeTaskAction(action)
+                )
+                .show();
+    }
+
+    private String formatPlanSubtasks(List<String> subtasks) {
+        StringBuilder builder = new StringBuilder();
+        for (int i = 0; i < subtasks.size(); i++) {
+            if (builder.length() > 0) {
+                builder.append('\n');
+            }
+            builder.append(i + 1).append(". ").append(subtasks.get(i));
+        }
+        return builder.toString();
+    }
+
+    private String appendMatchEvidence(String message, TaskAction action) {
+        int labelRes;
+        if (TaskMatchType.STABLE_ID.equals(action.getMatchType())) {
+            labelRes = R.string.ask_match_stable_id;
+        } else if (TaskMatchType.UNIQUE_TITLE.equals(action.getMatchType())) {
+            labelRes = R.string.ask_match_unique_title;
+        } else if (TaskMatchType.MULTIPLE_CANDIDATES.equals(action.getMatchType())) {
+            labelRes = R.string.ask_match_multiple;
+        } else {
+            return message;
+        }
+        return message + "\n\n" + getString(labelRes);
+    }
+
+    private String formatCoverage(TaskAction action) {
+        if ("full".equals(action.getCoverageStatus())) {
+            return getString(R.string.ask_study_plan_coverage_full);
+        }
+        if ("unknown".equals(action.getCoverageStatus())) {
+            return getString(R.string.ask_study_plan_coverage_unknown);
+        }
+        if (action.getUnplannedTaskIds().isEmpty()) {
+            return getString(R.string.ask_study_plan_coverage_remaining);
+        }
+        return getString(
+                R.string.ask_study_plan_coverage_partial,
+                action.getUnplannedTaskIds().size()
+        );
+    }
+
+    private String formatPlanReasons(List<String> reasonCodes) {
+        StringBuilder result = new StringBuilder();
+        for (String code : reasonCodes) {
+            int labelRes;
+            if ("continue_progress".equals(code)) {
+                labelRes = R.string.ask_plan_reason_continue;
+            } else if ("large_workload".equals(code)) {
+                labelRes = R.string.ask_plan_reason_large;
+            } else if ("unfinished_work".equals(code)) {
+                labelRes = R.string.ask_plan_reason_unfinished;
+            } else {
+                continue;
+            }
+            if (result.length() > 0) {
+                result.append("、");
+            }
+            result.append(getString(labelRes));
+        }
+        return result.toString();
+    }
+
+    private void prepareAdjustment(TaskAction action) {
+        String prompt = getString(
+                R.string.ask_action_adjust_prompt,
+                action.getTargetTask() == null ? "" : action.getTargetTask()
+        );
+        questionEditText.setText(prompt);
+        questionEditText.setSelection(questionEditText.length());
+        questionEditText.requestFocus();
+    }
+
+    private void rejectProposal(TaskAction action) {
+        viewModel.rejectTaskAction(action, getString(R.string.ask_action_rejected_message));
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private void setupHoldToTalk() {
+        float cancelDistance = getResources().getDimension(R.dimen.hold_to_talk_cancel_distance);
+        holdToTalkController = new HoldToTalkTouchController(
+                cancelDistance,
+                new HoldToTalkTouchController.Listener() {
+                    @Override
+                    public boolean onHoldStartRequested() {
+                        return beginVoiceHold();
+                    }
+
+                    @Override
+                    public void onCancelStateChanged(boolean cancelPending) {
+                        voiceCancelPending = cancelPending;
+                    }
+
+                    @Override
+                    public void onDurationChanged(int elapsedSeconds) {
+                        renderVoiceGesture(elapsedSeconds);
+                    }
+
+                    @Override
+                    public void onHoldReleased(boolean cancelled) {
+                        finishVoiceHold(cancelled);
+                    }
+                }
+        );
+        voiceInputButton.setOnTouchListener(holdToTalkController);
+    }
+
+    private boolean beginVoiceHold() {
+        if (chatBusy) {
+            return false;
         }
         if (!(getActivity() instanceof MainActivity)) {
             showToast(getString(R.string.voice_record_unavailable));
-            return;
+            return false;
         }
-        voiceInputButton.setEnabled(false);
+        if (ContextCompat.checkSelfPermission(getActivity(), Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED) {
+            voiceHoldActive = true;
+            voiceCancelPending = false;
+            voiceBusy = true;
+            updateComposerControls();
+            viewModel.startVoiceRecording();
+            return true;
+        }
         ((MainActivity) getActivity()).requestMicrophonePermission(granted -> {
             if (!isAdded()) {
                 return;
             }
-            voiceInputButton.setEnabled(true);
             if (granted) {
-                viewModel.startVoiceRecording();
+                showToast(getString(R.string.voice_hold_permission_ready));
             } else {
                 showToast(getString(R.string.voice_record_permission_denied));
             }
         });
+        return false;
+    }
+
+    private void renderVoiceGesture(int elapsedSeconds) {
+        int backgroundColor = voiceCancelPending ? R.color.color_danger : R.color.color_primary;
+        int textRes = voiceCancelPending
+                ? R.string.voice_hold_cancel_format
+                : R.string.voice_hold_recording_format;
+        String status = getString(textRes, DateUtils.formatElapsedTime(elapsedSeconds));
+        voiceInputButton.setText(voiceCancelPending
+                ? R.string.voice_hold_release_cancel
+                : R.string.voice_hold_release);
+        voiceInputButton.setTextColor(ContextCompat.getColor(voiceInputButton.getContext(), R.color.color_on_primary));
+        voiceInputButton.setBackgroundTintList(ColorStateList.valueOf(
+                ContextCompat.getColor(voiceInputButton.getContext(), backgroundColor)
+        ));
+        voiceStatusText.setText(status);
+        voiceStatusText.setTextColor(ContextCompat.getColor(voiceStatusText.getContext(), backgroundColor));
+        voiceStatusText.setVisibility(View.VISIBLE);
+    }
+
+    private void finishVoiceHold(boolean cancelled) {
+        voiceHoldActive = false;
+        voiceCancelPending = false;
+        if (cancelled) {
+            viewModel.cancelVoiceRecording();
+            voiceBusy = false;
+            updateComposerControls();
+            showToast(getString(R.string.voice_record_cancelled));
+            return;
+        }
+        voiceBusy = true;
+        renderVoiceProcessingState();
+        updateComposerControls();
+        viewModel.stopVoiceRecording();
     }
 
     private void renderVoiceRecordingResult(AppResult<Uri> result) {
         if (result.getStatus() == AppResult.Status.LOADING) {
             voiceBusy = true;
-            voiceCanStop = false;
             updateComposerControls();
             return;
         }
         if (result.getStatus() == AppResult.Status.STREAMING) {
             voiceBusy = true;
-            voiceCanStop = true;
             updateComposerControls();
             return;
         }
+        if (holdToTalkController != null) {
+            holdToTalkController.reset();
+        }
+        voiceHoldActive = false;
         voiceBusy = result.getStatus() == AppResult.Status.SUCCESS;
-        voiceCanStop = false;
+        if (voiceBusy) {
+            renderVoiceProcessingState();
+        }
         updateComposerControls();
         if (result.getStatus() == AppResult.Status.ERROR || result.getStatus() == AppResult.Status.EMPTY) {
             showToast(result.getMessage() == null
@@ -360,12 +726,11 @@ public class AskVFragment extends Fragment {
     private void renderVoiceTranscriptionResult(AppResult<String> result) {
         if (result.getStatus() == AppResult.Status.LOADING) {
             voiceBusy = true;
-            voiceCanStop = false;
+            renderVoiceProcessingState();
             updateComposerControls();
             return;
         }
         voiceBusy = false;
-        voiceCanStop = false;
         updateComposerControls();
         if (result.getStatus() == AppResult.Status.SUCCESS && result.getData() != null) {
             questionEditText.setText(result.getData());
@@ -383,13 +748,43 @@ public class AskVFragment extends Fragment {
         questionEditText.setEnabled(inputEnabled);
         sendButton.setEnabled(inputEnabled);
         clearButton.setEnabled(inputEnabled && hasMessages);
-        voiceInputButton.setEnabled(!chatBusy && (!voiceBusy || voiceCanStop));
-        voiceInputButton.setText(voiceCanStop
-                ? R.string.ask_voice_stop
-                : R.string.ask_voice_start);
-        progressBar.setVisibility(chatBusy || (voiceBusy && !voiceCanStop)
+        voiceInputButton.setEnabled(!chatBusy && (!voiceBusy || voiceHoldActive));
+        if (!voiceHoldActive) {
+            if (voiceBusy) {
+                renderVoiceProcessingState();
+            } else {
+                resetVoiceUi();
+            }
+        }
+        progressBar.setVisibility(chatBusy || (voiceBusy && !voiceHoldActive)
                 ? View.VISIBLE
                 : View.GONE);
+    }
+
+    private void renderVoiceProcessingState() {
+        voiceInputButton.setText(R.string.voice_hold_processing);
+        voiceInputButton.setTextColor(ContextCompat.getColor(
+                voiceInputButton.getContext(), R.color.color_primary
+        ));
+        voiceInputButton.setBackgroundTintList(ColorStateList.valueOf(
+                ContextCompat.getColor(voiceInputButton.getContext(), R.color.color_primary_soft)
+        ));
+        voiceStatusText.setText(R.string.voice_hold_processing);
+        voiceStatusText.setTextColor(ContextCompat.getColor(
+                voiceStatusText.getContext(), R.color.color_text_secondary
+        ));
+        voiceStatusText.setVisibility(View.VISIBLE);
+    }
+
+    private void resetVoiceUi() {
+        voiceInputButton.setText(R.string.voice_hold_idle);
+        voiceInputButton.setTextColor(ContextCompat.getColor(
+                voiceInputButton.getContext(), R.color.color_primary
+        ));
+        voiceInputButton.setBackgroundTintList(ColorStateList.valueOf(
+                ContextCompat.getColor(voiceInputButton.getContext(), R.color.color_primary_soft)
+        ));
+        voiceStatusText.setVisibility(View.GONE);
     }
 
     private void showToast(String message) {
@@ -402,9 +797,124 @@ public class AskVFragment extends Fragment {
         if (message != null && !message.isEmpty()) {
             if ("TASK_COMPLETE_FAILED".equals(message)) {
                 message = getString(R.string.ask_task_complete_error);
+            } else if ("TASK_STATE_CHANGED".equals(message)
+                    || PlanTaskResult.ERROR_STATE_CHANGED.equals(message)
+                    || StudyPlanApplyResult.ERROR_STATE_CHANGED.equals(message)) {
+                message = getString(R.string.ask_task_state_changed);
+            } else if ("TASK_STATE_INVALID".equals(message)) {
+                message = getString(R.string.ask_task_state_invalid);
+            } else if (PlanTaskResult.ERROR_TASK_NOT_FOUND.equals(message)) {
+                message = getString(R.string.ask_plan_task_not_found);
+            } else if (PlanTaskResult.ERROR_TASK_INACTIVE.equals(message)) {
+                message = getString(R.string.ask_plan_task_inactive);
+            } else if (PlanTaskResult.ERROR_TIME_INVALID.equals(message)) {
+                message = getString(R.string.ask_plan_time_invalid);
+            } else if (message.startsWith(PlanTaskResult.ERROR_TIME_CONFLICT + ":")) {
+                message = getString(
+                        R.string.ask_plan_time_conflict,
+                        message.substring(message.indexOf(':') + 1)
+                );
+            } else if (PlanTaskResult.ERROR_APPLY_FAILED.equals(message)) {
+                message = getString(R.string.ask_plan_apply_failed);
+            } else if (AppConstants.ERROR_CHAT_CREATE_INVALID.equals(message)) {
+                message = getString(R.string.ask_create_task_invalid);
+            } else if (AppConstants.ERROR_CHAT_CREATE_FAILED.equals(message)) {
+                message = getString(R.string.ask_create_task_failed);
+            } else if ("FOCUS_ALREADY_ACTIVE".equals(message)) {
+                message = getString(R.string.focus_already_active);
+            } else if ("FOCUS_TASK_UNAVAILABLE".equals(message)) {
+                message = getString(R.string.focus_task_unavailable);
+            } else if (AppConstants.ERROR_FOCUS_START_FAILED.equals(message)) {
+                message = getString(R.string.focus_error);
+            } else if (AppConstants.ERROR_FOCUS_INVALID_DURATION.equals(message)) {
+                message = getString(R.string.ask_focus_invalid_duration);
+            } else if (StudyPlanApplyResult.ERROR_INVALID.equals(message)) {
+                message = getString(R.string.ask_study_plan_invalid);
+            } else if (StudyPlanApplyResult.ERROR_CONFLICT.equals(message)) {
+                message = getString(R.string.ask_study_plan_conflict);
+            } else if (StudyPlanApplyResult.ERROR_TASK_UNAVAILABLE.equals(message)) {
+                message = getString(R.string.ask_study_plan_task_unavailable);
+            } else if (StudyPlanApplyResult.ERROR_APPLY_FAILED.equals(message)) {
+                message = getString(R.string.ask_study_plan_apply_failed);
             }
             Toast.makeText(getActivity(), message, Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void renderPlanExecutionResult(PlanTaskResult result) {
+        if (result == null || getActivity() == null) {
+            return;
+        }
+        if (result.isNeedPermission() && getActivity() instanceof MainActivity) {
+            ((MainActivity) getActivity()).requestReminderPermission(
+                    result.getPermissionToRequest()
+            );
+        }
+        int messageRes = getPlanResultMessage(result.getMessage());
+        Toast.makeText(getActivity(), messageRes, Toast.LENGTH_SHORT).show();
+    }
+
+    private int getPlanResultMessage(String message) {
+        if (PlanTaskResult.MESSAGE_REMINDER_UNAVAILABLE.equals(message)) {
+            return R.string.ask_plan_saved_reminder_unavailable;
+        }
+        if (PlanTaskResult.MESSAGE_REMINDER_FAILED.equals(message)) {
+            return R.string.ask_plan_saved_reminder_failed;
+        }
+        if (PlanTaskResult.MESSAGE_OLD_REMINDER_CANCEL_FAILED.equals(message)) {
+            return R.string.ask_plan_saved_old_reminder_warning;
+        }
+        return R.string.ask_plan_saved;
+    }
+
+    private void renderCreateTaskResult(SaveCardResult result) {
+        if (result == null || getActivity() == null) {
+            return;
+        }
+        if (result.isNeedPermission() && getActivity() instanceof MainActivity) {
+            ((MainActivity) getActivity()).requestReminderPermission(
+                    result.getPermissionToRequest()
+            );
+        }
+        int messageRes = result.isReminderScheduled()
+                ? R.string.ask_create_task_saved
+                : R.string.ask_create_task_saved_reminder_warning;
+        Toast.makeText(getActivity(), messageRes, Toast.LENGTH_SHORT).show();
+        if (!result.isNeedPermission() && getActivity() instanceof MainActivity) {
+            ((MainActivity) getActivity()).openTaskPage();
+        }
+    }
+
+    private void renderFocusSessionResult(FocusSession session) {
+        if (session == null || getActivity() == null) {
+            return;
+        }
+        Toast.makeText(
+                getActivity(),
+                getString(R.string.ask_focus_started, session.getPlannedMinutes()),
+                Toast.LENGTH_SHORT
+        ).show();
+        if (getActivity() instanceof MainActivity) {
+            ((MainActivity) getActivity()).openTaskPage();
+        }
+    }
+
+    private void renderStudyPlanResult(StudyPlanApplyResult result) {
+        if (result == null || getActivity() == null) {
+            return;
+        }
+        if (result.isNeedPermission() && getActivity() instanceof MainActivity) {
+            ((MainActivity) getActivity()).requestReminderPermission(result.getPermissionToRequest());
+        }
+        int messageRes = R.string.ask_study_plan_saved;
+        if (StudyPlanApplyResult.MESSAGE_REMINDER_UNAVAILABLE.equals(result.getMessage())) {
+            messageRes = R.string.ask_study_plan_reminder_unavailable;
+        } else if (StudyPlanApplyResult.MESSAGE_REMINDER_PARTIAL.equals(result.getMessage())) {
+            messageRes = R.string.ask_study_plan_reminder_partial;
+        } else if (StudyPlanApplyResult.MESSAGE_CANCEL_WARNING.equals(result.getMessage())) {
+            messageRes = R.string.ask_study_plan_cancel_warning;
+        }
+        Toast.makeText(getActivity(), messageRes, Toast.LENGTH_SHORT).show();
     }
 
     private void renderProactivePrompt(AppResult<ProactivePrompt> result) {
@@ -431,6 +941,11 @@ public class AskVFragment extends Fragment {
             case "query": return "查询";
             case "modify": return "修改";
             case "remind": return "设置提醒";
+            case "plan_execution": return "制定执行计划";
+            case "create_task": return "新建任务";
+            case "start_focus": return "开始专注";
+            case "plan_study_day": return "安排整日学习";
+            case "replan_study_day": return "重排剩余学习";
             default: return "操作";
         }
     }

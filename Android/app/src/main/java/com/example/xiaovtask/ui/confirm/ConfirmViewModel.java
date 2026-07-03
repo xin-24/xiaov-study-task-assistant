@@ -140,6 +140,7 @@ public class ConfirmViewModel {
      * 1. 用户自定义提醒时间（如有）
      * 2. DDL前1天
      * 3. DDL前2小时
+     * 4. DDL到点提醒
      * 跳过已过去的提醒时间。
      */
     private void buildReminderChain(
@@ -150,12 +151,6 @@ public class ConfirmViewModel {
         long now = System.currentTimeMillis();
         long deadline = result.getDeadline();
         String title = result.getTitle();
-
-        // 提醒配置：{分钟数, 类型, 是否总是添加}
-        long[][] reminderConfigs = {
-                {1440, 0, 1},  // DDL前1天，总是添加
-                {120, 0, 1},   // DDL前2小时，总是添加
-        };
 
         // 添加用户自定义提醒
         int userMinutes = result.getReminderBeforeMinutes();
@@ -204,6 +199,16 @@ public class ConfirmViewModel {
                 reminder.setStatus(ReminderStatus.PENDING);
                 card.getReminders().add(reminder);
             }
+        }
+
+        // 无论是否存在提前提醒，到DDL时都必须给用户一次最终提示。
+        if (deadline > now) {
+            Reminder deadlineReminder = new Reminder();
+            deadlineReminder.setTitle(title);
+            deadlineReminder.setRemindType("AT_DEADLINE");
+            deadlineReminder.setRemindTime(deadline);
+            deadlineReminder.setStatus(ReminderStatus.PENDING);
+            card.getReminders().add(deadlineReminder);
         }
 
         if (addPlanStartReminder

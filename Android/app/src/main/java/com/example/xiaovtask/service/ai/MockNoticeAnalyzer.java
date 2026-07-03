@@ -4,6 +4,7 @@ import android.net.Uri;
 
 import com.example.xiaovtask.common.AppCallback;
 import com.example.xiaovtask.common.AppResult;
+import com.example.xiaovtask.constant.DeadlineStatus;
 import com.example.xiaovtask.model.RecognitionResult;
 import com.example.xiaovtask.util.AppExecutors;
 
@@ -29,6 +30,7 @@ public class MockNoticeAnalyzer implements NoticeAnalyzer {
                 result.setTitle("完成数学练习册第3页");
                 result.setSubject("数学");
                 result.setDeadline(createDeadlineMillis(2026, 6, 16, 17, 0));
+                result.setDeadlineStatus(DeadlineStatus.EXPLICIT);
                 result.setReminderBeforeMinutes(60);
                 result.setSourceType("文字输入通知");
                 result.setEvidenceText("明天下午5点前完成数学练习册第3页，记得提前提醒。");
@@ -39,6 +41,8 @@ public class MockNoticeAnalyzer implements NoticeAnalyzer {
                 result.setClarificationQuestions(Arrays.asList("未识别到提交入口，是否稍后补充？"));
                 result.setSuggestedSubtasks(Arrays.asList("完成第3页练习", "检查错题并标注"));
                 result.setConfidenceJson("{\"title\":0.9,\"subject\":0.85,\"deadline\":0.8,\"submit_entry\":0.3}");
+                result.setFieldSourcesJson("{\"title\":\"explicit_text\",\"subject\":\"ai_inferred\","
+                        + "\"deadline\":\"explicit_text\",\"submit_entry\":\"missing\"}");
                 result.setMaterials(Arrays.asList("练习册"));
                 result.setUrgency("normal");
                 appExecutors.mainThread(() -> callback.onResult(AppResult.success(result)));

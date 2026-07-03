@@ -85,12 +85,8 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.TaskViewHolder
         holder.titleText.setText(task.getTitle());
         holder.courseText.setText(task.getCourse());
         holder.courseText.setVisibility(TextUtils.isEmpty(task.getCourse()) ? View.GONE : View.VISIBLE);
-        String latestStart = DateFormat.format("M月d日 HH:mm", task.getLatestStartTime()).toString();
         String deadline = DateFormat.format("M月d日 HH:mm", task.getDeadline()).toString();
-        holder.startText.setText(holder.itemView.getContext().getString(
-                R.string.task_start_format,
-                latestStart
-        ));
+        bindExecutionTime(holder, task);
         holder.deadlineText.setText(holder.itemView.getContext().getString(
                 R.string.task_deadline_format,
                 deadline
@@ -132,6 +128,29 @@ public class TaskAdapter extends RecyclerView.Adapter<TaskAdapter.TaskViewHolder
         });
         bindDetailToggle(holder, task);
         bindMoreActions(holder, task, canCancel);
+    }
+
+    private void bindExecutionTime(TaskViewHolder holder, LearningActionCard task) {
+        if (task.getPlannedStartTime() != null) {
+            String plannedStart = DateFormat.format(
+                    "M月d日 HH:mm",
+                    task.getPlannedStartTime()
+            ).toString();
+            int durationMinutes = task.getEstimatedDurationMinutes() == null
+                    ? 0
+                    : task.getEstimatedDurationMinutes();
+            holder.startText.setText(holder.itemView.getContext().getString(
+                    R.string.task_planned_start_format,
+                    plannedStart,
+                    durationMinutes
+            ));
+            return;
+        }
+        String latestStart = DateFormat.format("M月d日 HH:mm", task.getLatestStartTime()).toString();
+        holder.startText.setText(holder.itemView.getContext().getString(
+                R.string.task_start_format,
+                latestStart
+        ));
     }
 
     private void bindDetailToggle(TaskViewHolder holder, LearningActionCard task) {

@@ -3,6 +3,7 @@ package com.example.xiaovtask.data.local;
 import android.content.ContentValues;
 import android.database.sqlite.SQLiteDatabase;
 
+import com.example.xiaovtask.constant.TaskStatus;
 import com.example.xiaovtask.model.SubTask;
 
 import java.util.ArrayList;
@@ -20,6 +21,15 @@ public class SubTaskDao {
 
     public void deleteSubTasksByCardId(SQLiteDatabase db, long cardId) {
         db.delete(DBHelper.TABLE_SUB_TASK, "card_id=?", new String[]{String.valueOf(cardId)});
+    }
+
+    /** 保留已完成步骤，只用新计划替换尚未完成的部分。 */
+    public void deletePendingSubTasksByCardId(SQLiteDatabase db, long cardId) {
+        db.delete(
+                DBHelper.TABLE_SUB_TASK,
+                "card_id=? AND status<>?",
+                new String[]{String.valueOf(cardId), TaskStatus.DONE}
+        );
     }
 
     public int deleteAllSubTasks(SQLiteDatabase db) {

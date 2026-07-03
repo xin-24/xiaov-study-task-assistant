@@ -101,6 +101,27 @@ public class TaskDao {
         return db.update(DBHelper.TABLE_LEARNING_CARD, values, "id=?", new String[]{String.valueOf(cardId)});
     }
 
+    public int updatePlanWindow(
+            SQLiteDatabase db,
+            long cardId,
+            long plannedStartTime,
+            long plannedEndTime,
+            long latestStartTime,
+            long updatedAt
+    ) {
+        ContentValues values = new ContentValues();
+        values.put("planned_start_time", plannedStartTime);
+        values.put("planned_end_time", plannedEndTime);
+        values.put("latest_start_time", latestStartTime);
+        values.put("updated_at", updatedAt);
+        return db.update(
+                DBHelper.TABLE_LEARNING_CARD,
+                values,
+                "id=?",
+                new String[]{String.valueOf(cardId)}
+        );
+    }
+
     public int updateExpiredActiveTasksToEnded(SQLiteDatabase db, long now, long updatedAt) {
         ContentValues values = new ContentValues();
         values.put("status", TaskStatus.ENDED);

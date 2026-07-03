@@ -115,7 +115,7 @@
             android:layout_height="@dimen/button_height"
             android:layout_marginTop="@dimen/spacing_10"
             android:minHeight="@dimen/button_height"
-            android:text="@string/voice_record_start"
+            android:text="@string/voice_hold_idle"
             android:textAllCaps="false"
             android:textColor="@color/color_primary"
             app:backgroundTint="@color/color_primary_soft"

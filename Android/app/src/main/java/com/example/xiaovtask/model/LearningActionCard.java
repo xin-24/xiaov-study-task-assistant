@@ -34,6 +34,9 @@ public class LearningActionCard {
     private final Long completedAt;
     private final List<SubTask> subtasks;
     private final List<Reminder> reminders;
+    private final List<StudyPlanBlock> planBlocks;
+    /** Derived for AI planning snapshots; not persisted in learning_card. */
+    private int actualFocusMinutes;
 
     public LearningActionCard(long id, String title, String course, long deadline, String status) {
         this(id, title, course, deadline, deadline, status, System.currentTimeMillis(), System.currentTimeMillis());
@@ -185,6 +188,7 @@ public class LearningActionCard {
         this.updatedAt = updatedAt;
         this.subtasks = new ArrayList<>();
         this.reminders = new ArrayList<>();
+        this.planBlocks = new ArrayList<>();
     }
 
     public LearningActionCard copyWithId(long newId) {
@@ -213,6 +217,8 @@ public class LearningActionCard {
         );
         card.getSubtasks().addAll(subtasks);
         card.getReminders().addAll(reminders);
+        card.getPlanBlocks().addAll(planBlocks);
+        card.setActualFocusMinutes(actualFocusMinutes);
         return card;
     }
 
@@ -276,6 +282,10 @@ public class LearningActionCard {
         return reminders;
     }
 
+    public List<StudyPlanBlock> getPlanBlocks() {
+        return planBlocks;
+    }
+
     public String getConfidenceJson() {
         return confidenceJson;
     }
@@ -306,5 +316,13 @@ public class LearningActionCard {
 
     public Long getCompletedAt() {
         return completedAt;
+    }
+
+    public int getActualFocusMinutes() {
+        return actualFocusMinutes;
+    }
+
+    public void setActualFocusMinutes(int actualFocusMinutes) {
+        this.actualFocusMinutes = Math.max(0, actualFocusMinutes);
     }
 }

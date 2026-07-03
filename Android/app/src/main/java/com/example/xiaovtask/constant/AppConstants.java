@@ -2,6 +2,12 @@ package com.example.xiaovtask.constant;
 
 public final class AppConstants {
     public static final String TAG = "XiaoVTask";
+    public static final String SOURCE_CHAT_FC = "CHAT_FC";
+    public static final String ERROR_CHAT_CREATE_INVALID = "CHAT_CREATE_INVALID";
+    public static final String ERROR_CHAT_CREATE_FAILED = "CHAT_CREATE_FAILED";
+    public static final String ERROR_TASK_CREATE_INVALID = "TASK_CREATE_INVALID";
+    public static final String ERROR_FOCUS_START_FAILED = "FOCUS_START_FAILED";
+    public static final String ERROR_FOCUS_INVALID_DURATION = "FOCUS_INVALID_DURATION";
     public static final String EXTRA_REMINDER_ID = "extra_reminder_id";
     public static final String ACTION_REMINDER_ALARM = "com.example.xiaovtask.ACTION_REMINDER_ALARM";
     public static final String ACTION_APP_NOTIFICATION_SETTINGS = "android.settings.APP_NOTIFICATION_SETTINGS";

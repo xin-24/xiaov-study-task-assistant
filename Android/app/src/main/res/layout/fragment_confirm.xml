@@ -200,6 +200,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:inputType="text"
+                            android:maxLength="80"
                             android:singleLine="true" />
                     </com.google.android.material.textfield.TextInputLayout>
 
@@ -377,6 +378,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:inputType="number"
+                            android:maxLength="5"
                             android:singleLine="true" />
                     </com.google.android.material.textfield.TextInputLayout>
 
@@ -474,14 +476,43 @@
             </com.google.android.material.card.MaterialCardView>
 
             <LinearLayout
+                android:id="@+id/confirmSubtasksBlock"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/card_spacing"
+                android:background="@drawable/bg_chip_green"
+                android:orientation="vertical"
+                android:padding="@dimen/spacing_12">
+
+                <TextView
+                    style="@style/TextAppearance.XiaoV.Label"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/confirm_subtasks_title"
+                    android:textColor="@color/color_success" />
+
+                <EditText
+                    android:id="@+id/confirmSubtasksEditText"
+                    style="@style/TextAppearance.XiaoV.BodySecondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/spacing_4"
+                    android:background="@null"
+                    android:gravity="top|start"
+                    android:hint="@string/confirm_subtasks_hint"
+                    android:inputType="textCapSentences|textMultiLine"
+                    android:minLines="2"
+                    android:textColor="@color/color_text_primary" />
+            </LinearLayout>
+
+            <LinearLayout
                 android:id="@+id/confirmMaterialsBlock"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/card_spacing"
                 android:background="@drawable/bg_chip_blue"
                 android:orientation="vertical"
-                android:padding="@dimen/spacing_12"
-                android:visibility="gone">
+                android:padding="@dimen/spacing_12">
 
                 <TextView
                     style="@style/TextAppearance.XiaoV.Label"
@@ -490,12 +521,17 @@
                     android:text="@string/confirm_materials_title"
                     android:textColor="@color/color_primary" />
 
-                <TextView
+                <EditText
                     android:id="@+id/confirmMaterialsText"
                     style="@style/TextAppearance.XiaoV.BodySecondary"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/spacing_4"
+                    android:background="@null"
+                    android:gravity="top|start"
+                    android:hint="@string/confirm_materials_hint"
+                    android:inputType="textCapSentences|textMultiLine"
+                    android:minLines="1"
                     android:textColor="@color/color_text_primary" />
             </LinearLayout>
         </LinearLayout>

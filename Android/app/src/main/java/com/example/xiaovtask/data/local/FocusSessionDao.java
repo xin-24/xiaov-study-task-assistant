@@ -126,6 +126,16 @@ public class FocusSessionDao {
         return db.delete(DBHelper.TABLE_FOCUS_SESSION, null, null);
     }
 
+    public int sumActualMinutesByCardId(SQLiteDatabase db, long cardId) {
+        try (Cursor cursor = db.rawQuery(
+                "SELECT COALESCE(SUM(actual_minutes), 0) FROM "
+                        + DBHelper.TABLE_FOCUS_SESSION + " WHERE card_id=?",
+                new String[]{String.valueOf(cardId)}
+        )) {
+            return cursor.moveToFirst() ? cursor.getInt(0) : 0;
+        }
+    }
+
     private FocusSession readSession(Cursor cursor) {
         return new FocusSession(
                 cursor.getLong(cursor.getColumnIndexOrThrow("id")),

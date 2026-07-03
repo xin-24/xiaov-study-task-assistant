@@ -2,6 +2,7 @@ package com.example.xiaovtask.service.ask;
 
 import com.example.xiaovtask.common.AppCallback;
 import com.example.xiaovtask.model.ChatMessage;
+import com.example.xiaovtask.model.LearningActionCard;
 import com.example.xiaovtask.model.TaskAction;
 
 import java.util.List;
@@ -11,4 +12,12 @@ public interface AskVService {
 
     /** 解析用户消息中的任务操作意图 */
     void parseAction(String userMessage, AppCallback<TaskAction> callback);
+
+    /** One model turn that either replies normally or proposes a validated FC action. */
+    void askWithActions(
+            List<ChatMessage> messages,
+            List<LearningActionCard> taskCandidates,
+            String operationId,
+            AppCallback<TaskAction> callback
+    );
 }

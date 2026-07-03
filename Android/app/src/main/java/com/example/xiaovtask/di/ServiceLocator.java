@@ -7,7 +7,9 @@ import com.example.xiaovtask.data.local.DBHelper;
 import com.example.xiaovtask.data.local.FocusSessionDao;
 import com.example.xiaovtask.data.local.ReminderDao;
 import com.example.xiaovtask.data.local.SubTaskDao;
+import com.example.xiaovtask.data.local.StudyPlanBlockDao;
 import com.example.xiaovtask.data.local.TaskDao;
+import com.example.xiaovtask.data.local.TaskOperationDao;
 import com.example.xiaovtask.data.local.UserProfileDao;
 import com.example.xiaovtask.repository.ChatRepository;
 import com.example.xiaovtask.repository.AuthRepository;
@@ -69,6 +71,8 @@ public final class ServiceLocator {
     private static FocusSessionDao focusSessionDao;
     private static ChatMessageDao chatMessageDao;
     private static UserProfileDao userProfileDao;
+    private static TaskOperationDao taskOperationDao;
+    private static StudyPlanBlockDao studyPlanBlockDao;
     private static TaskRepository taskRepository;
     private static FocusRepository focusRepository;
     private static PlanningRepository planningRepository;
@@ -128,6 +132,8 @@ public final class ServiceLocator {
                     provideSubTaskDao(),
                     provideReminderDao(),
                     provideFocusSessionDao(),
+                    provideTaskOperationDao(),
+                    provideStudyPlanBlockDao(),
                     provideReminderScheduler(),
                     provideAppExecutors(),
                     new FocusDurationCalculator()
@@ -151,6 +157,7 @@ public final class ServiceLocator {
                     provideDBHelper(),
                     provideFocusSessionDao(),
                     provideTaskDao(),
+                    provideTaskOperationDao(),
                     provideAppExecutors(),
                     new FocusDurationCalculator()
             );
@@ -293,6 +300,9 @@ public final class ServiceLocator {
                     provideDBHelper(),
                     provideChatMessageDao(),
                     provideTaskDao(),
+                    provideSubTaskDao(),
+                    provideFocusSessionDao(),
+                    provideStudyPlanBlockDao(),
                     provideUserProfileDao(),
                     provideAskVService(),
                     provideAppExecutors()
@@ -324,6 +334,8 @@ public final class ServiceLocator {
                     provideReminderDao(),
                     provideFocusSessionDao(),
                     provideChatMessageDao(),
+                    provideTaskOperationDao(),
+                    provideStudyPlanBlockDao(),
                     provideReminderScheduler(),
                     provideAppExecutors()
             );
@@ -377,6 +389,20 @@ public final class ServiceLocator {
             focusSessionDao = new FocusSessionDao();
         }
         return focusSessionDao;
+    }
+
+    private static synchronized TaskOperationDao provideTaskOperationDao() {
+        if (taskOperationDao == null) {
+            taskOperationDao = new TaskOperationDao();
+        }
+        return taskOperationDao;
+    }
+
+    private static synchronized StudyPlanBlockDao provideStudyPlanBlockDao() {
+        if (studyPlanBlockDao == null) {
+            studyPlanBlockDao = new StudyPlanBlockDao();
+        }
+        return studyPlanBlockDao;
     }
 
     private static synchronized ChatMessageDao provideChatMessageDao() {

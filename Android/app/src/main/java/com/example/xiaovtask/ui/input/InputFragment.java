@@ -1,10 +1,17 @@
 package com.example.xiaovtask.ui.input;
 
+import android.Manifest;
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.Fragment;
+import android.content.res.ColorStateList;
+import android.content.pm.PackageManager;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
+import android.text.format.DateUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -13,13 +20,16 @@ import android.widget.EditText;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import androidx.core.content.ContextCompat;
 import androidx.lifecycle.Observer;
 
 import com.example.xiaovtask.R;
 import com.example.xiaovtask.common.AppResult;
 import com.example.xiaovtask.di.ServiceLocator;
 import com.example.xiaovtask.model.RecognitionResult;
+import com.example.xiaovtask.ui.HoldToTalkTouchController;
 import com.example.xiaovtask.ui.main.MainActivity;
+import com.google.android.material.button.MaterialButton;
 
 @SuppressWarnings("deprecation")
 public class InputFragment extends Fragment {
@@ -31,11 +41,13 @@ public class InputFragment extends Fragment {
     private ProgressBar progressBar;
     private Button analyzeButton;
     private Button uploadImageButton;
-    private Button voiceInputButton;
+    private MaterialButton voiceInputButton;
     private Button audioFileButton;
     private InputViewModel viewModel;
     private Observer<AppResult<RecognitionResult>> recognitionObserver;
     private Observer<AppResult<Uri>> voiceRecordingObserver;
+    private HoldToTalkTouchController holdToTalkController;
+    private boolean voiceCancelPending;
 
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
@@ -45,7 +57,7 @@ public class InputFragment extends Fragment {
         noticeEditText.setText(R.string.input_sample_notice);
         analyzeButton.setOnClickListener(button -> analyzeNotice());
         uploadImageButton.setOnClickListener(button -> openImagePicker());
-        voiceInputButton.setOnClickListener(button -> toggleVoiceRecording());
+        setupHoldToTalk();
         audioFileButton.setOnClickListener(button -> openAudioPicker());
         return view;
     }
@@ -70,6 +82,9 @@ public class InputFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        if (holdToTalkController != null) {
+            holdToTalkController.reset();
+        }
         if (viewModel != null) {
             viewModel.cancelVoiceRecording();
         }
@@ -108,11 +123,17 @@ public class InputFragment extends Fragment {
     }
 
     private void openImagePicker() {
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        Intent intent;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // Android 13+ uses the privacy-friendly system photo picker directly.
+            intent = new Intent(MediaStore.ACTION_PICK_IMAGES);
+        } else {
+            // Older supported versions open the device gallery instead of Documents/Downloads.
+            intent = new Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+        }
         intent.setType("image/*");
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        startActivityForResult(Intent.createChooser(intent, getString(R.string.upload_notice_image)), REQUEST_PICK_NOTICE_IMAGE);
+        startActivityForResult(intent, REQUEST_PICK_NOTICE_IMAGE);
     }
 
     private void openAudioPicker() {
@@ -129,35 +150,97 @@ public class InputFragment extends Fragment {
         );
     }
 
-    private void toggleVoiceRecording() {
-        if (viewModel.isRecording()) {
-            viewModel.stopVoiceRecording();
-            return;
-        }
+    @SuppressLint("ClickableViewAccessibility")
+    private void setupHoldToTalk() {
+        float cancelDistance = getResources().getDimension(R.dimen.hold_to_talk_cancel_distance);
+        holdToTalkController = new HoldToTalkTouchController(
+                cancelDistance,
+                new HoldToTalkTouchController.Listener() {
+                    @Override
+                    public boolean onHoldStartRequested() {
+                        return beginVoiceHold();
+                    }
+
+                    @Override
+                    public void onCancelStateChanged(boolean cancelPending) {
+                        voiceCancelPending = cancelPending;
+                    }
+
+                    @Override
+                    public void onDurationChanged(int elapsedSeconds) {
+                        renderVoiceGesture(elapsedSeconds);
+                    }
+
+                    @Override
+                    public void onHoldReleased(boolean cancelled) {
+                        finishVoiceHold(cancelled);
+                    }
+                }
+        );
+        voiceInputButton.setOnTouchListener(holdToTalkController);
+    }
+
+    private boolean beginVoiceHold() {
         if (!(getActivity() instanceof MainActivity)) {
             showInputMessage(getString(R.string.voice_record_unavailable));
-            return;
+            return false;
         }
-        voiceInputButton.setEnabled(false);
+        if (ContextCompat.checkSelfPermission(getActivity(), Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED) {
+            setNonVoiceInputActionsEnabled(false);
+            voiceInputButton.setEnabled(true);
+            viewModel.startVoiceRecording();
+            return true;
+        }
         ((MainActivity) getActivity()).requestMicrophonePermission(granted -> {
             if (!isAdded()) {
                 return;
             }
-            voiceInputButton.setEnabled(true);
             if (granted) {
-                viewModel.startVoiceRecording();
+                showInputMessage(getString(R.string.voice_hold_permission_ready));
             } else {
                 showInputMessage(getString(R.string.voice_record_permission_denied));
             }
         });
+        return false;
+    }
+
+    private void renderVoiceGesture(int elapsedSeconds) {
+        int backgroundColor = voiceCancelPending ? R.color.color_danger : R.color.color_primary;
+        int textRes = voiceCancelPending
+                ? R.string.voice_hold_cancel_format
+                : R.string.voice_hold_recording_format;
+        String duration = DateUtils.formatElapsedTime(elapsedSeconds);
+        String status = getString(textRes, duration);
+        voiceInputButton.setText(status);
+        voiceInputButton.setTextColor(ContextCompat.getColor(getActivity(), R.color.color_on_primary));
+        voiceInputButton.setBackgroundTintList(ColorStateList.valueOf(
+                ContextCompat.getColor(getActivity(), backgroundColor)
+        ));
+        showInputMessage(status);
+    }
+
+    private void finishVoiceHold(boolean cancelled) {
+        voiceCancelPending = false;
+        if (cancelled) {
+            viewModel.cancelVoiceRecording();
+            progressBar.setVisibility(View.GONE);
+            setInputActionsEnabled(true);
+            showInputMessage(getString(R.string.voice_record_cancelled));
+            return;
+        }
+        renderVoiceProcessingState();
+        viewModel.stopVoiceRecording();
     }
 
     private void persistImageReadPermission(Intent data, Uri imageUri) {
         if (getActivity() == null) {
             return;
         }
-        int flags = data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
-        if (flags == 0) {
+        int flags = data.getFlags();
+        boolean canRead = (flags & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0;
+        boolean canPersist = (flags & Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0;
+        if (!canRead || !canPersist) {
             return;
         }
         try {
@@ -192,22 +275,26 @@ public class InputFragment extends Fragment {
 
     private void renderVoiceRecordingResult(AppResult<Uri> result) {
         if (result.getStatus() == AppResult.Status.LOADING) {
-            progressBar.setVisibility(View.VISIBLE);
-            setInputActionsEnabled(false);
-            showInputMessage(getString(viewModel.isRecording()
-                    ? R.string.voice_record_finishing
-                    : R.string.voice_record_starting));
+            if (holdToTalkController != null && holdToTalkController.isTracking()) {
+                progressBar.setVisibility(View.GONE);
+                setNonVoiceInputActionsEnabled(false);
+                voiceInputButton.setEnabled(true);
+                showInputMessage(getString(R.string.voice_record_starting));
+            } else {
+                progressBar.setVisibility(View.VISIBLE);
+                setInputActionsEnabled(false);
+                renderVoiceProcessingState();
+            }
             return;
         }
         if (result.getStatus() == AppResult.Status.STREAMING) {
             progressBar.setVisibility(View.GONE);
-            analyzeButton.setEnabled(false);
-            uploadImageButton.setEnabled(false);
-            audioFileButton.setEnabled(false);
+            setNonVoiceInputActionsEnabled(false);
             voiceInputButton.setEnabled(true);
-            voiceInputButton.setText(R.string.voice_record_stop);
-            showInputMessage(getString(R.string.voice_recording));
             return;
+        }
+        if (holdToTalkController != null) {
+            holdToTalkController.reset();
         }
         progressBar.setVisibility(View.GONE);
         setInputActionsEnabled(true);
@@ -219,13 +306,34 @@ public class InputFragment extends Fragment {
     }
 
     private void setInputActionsEnabled(boolean enabled) {
+        setNonVoiceInputActionsEnabled(enabled);
+        voiceInputButton.setEnabled(enabled);
+        if (enabled) {
+            resetVoiceButton();
+        }
+    }
+
+    private void setNonVoiceInputActionsEnabled(boolean enabled) {
         analyzeButton.setEnabled(enabled);
         uploadImageButton.setEnabled(enabled);
         audioFileButton.setEnabled(enabled);
-        voiceInputButton.setEnabled(enabled);
-        if (!viewModel.isRecording()) {
-            voiceInputButton.setText(R.string.voice_record_start);
-        }
+    }
+
+    private void renderVoiceProcessingState() {
+        voiceInputButton.setText(R.string.voice_hold_processing);
+        voiceInputButton.setTextColor(ContextCompat.getColor(getActivity(), R.color.color_primary));
+        voiceInputButton.setBackgroundTintList(ColorStateList.valueOf(
+                ContextCompat.getColor(getActivity(), R.color.color_primary_soft)
+        ));
+        showInputMessage(getString(R.string.voice_hold_processing));
+    }
+
+    private void resetVoiceButton() {
+        voiceInputButton.setText(R.string.voice_hold_idle);
+        voiceInputButton.setTextColor(ContextCompat.getColor(getActivity(), R.color.color_primary));
+        voiceInputButton.setBackgroundTintList(ColorStateList.valueOf(
+                ContextCompat.getColor(getActivity(), R.color.color_primary_soft)
+        ));
     }
 
     private void showInputMessage(String message) {

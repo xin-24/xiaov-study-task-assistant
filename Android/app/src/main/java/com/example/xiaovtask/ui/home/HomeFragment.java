@@ -2,6 +2,8 @@ package com.example.xiaovtask.ui.home;
 
 import android.app.Fragment;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -34,6 +36,10 @@ import java.util.concurrent.TimeUnit;
 
 @SuppressWarnings("deprecation")
 public class HomeFragment extends Fragment {
+    private static final long MINUTE_MILLIS = 60_000L;
+
+    private final Handler refreshHandler = new Handler(Looper.getMainLooper());
+    private final Runnable minuteRefresh = this::refreshForCurrentMinute;
     private TextView greetingText;
     private TextView dateText;
     private TextView todoCountText;
@@ -86,10 +92,18 @@ public class HomeFragment extends Fragment {
         if (homeViewModel != null) {
             homeViewModel.loadHome();
         }
+        scheduleMinuteRefresh();
+    }
+
+    @Override
+    public void onPause() {
+        refreshHandler.removeCallbacks(minuteRefresh);
+        super.onPause();
     }
 
     @Override
     public void onDestroyView() {
+        refreshHandler.removeCallbacks(minuteRefresh);
         if (homeViewModel != null && homeObserver != null) {
             homeViewModel.getHomeResult().removeObserver(homeObserver);
         }
@@ -100,6 +114,24 @@ public class HomeFragment extends Fragment {
             homeViewModel.getCareLoadFailed().removeObserver(careLoadFailedObserver);
         }
         super.onDestroyView();
+    }
+
+    private void refreshForCurrentMinute() {
+        if (isAdded() && homeViewModel != null) {
+            homeViewModel.loadHome();
+            setupGreetingAndDate();
+        }
+        scheduleMinuteRefresh();
+    }
+
+    private void scheduleMinuteRefresh() {
+        refreshHandler.removeCallbacks(minuteRefresh);
+        if (!isAdded() || !isResumed()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        long delay = MINUTE_MILLIS - now % MINUTE_MILLIS + 50L;
+        refreshHandler.postDelayed(minuteRefresh, delay);
     }
 
     private void bindViews(View view) {
