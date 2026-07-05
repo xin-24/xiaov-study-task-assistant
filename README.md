@@ -6,6 +6,9 @@
 
 > 文档基于 2026-07-05 的实际代码整理。早期开发计划中仍保留 Mock 阶段记录，判断当前能力时以本文件和实际实现为准。
 
+## 安装包下载
+
+[点击下载最新版 APK](https://github.com/xin-24/xiaov-study-task-assistant/releases/latest/download/xiaov-study-task-assistant-v1.0.0.apk)
 ## 1. 项目目标
 
 学生收到的学习要求通常散落在班群文字、截图、语音和平台通知中，容易出现漏记、时间理解错误、不会安排和临近截止才发现等问题。本项目希望完成下面的闭环：
