@@ -26,9 +26,20 @@ class ChatTaskCandidate(BaseModel):
     pending_subtasks: list[str] = Field(default_factory=list, max_length=20)
 
 
+class ChatUserProfile(BaseModel):
+    """User-approved local profile data; always treated as untrusted model context."""
+
+    name: str = Field(default="", max_length=50)
+    major: str = Field(default="", max_length=80)
+    grade: str = Field(default="", max_length=30)
+    task_preference: str = Field(default="", max_length=30)
+    notes: str = Field(default="", max_length=500)
+
+
 class ChatCompletionRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1)
     task_candidates: list[ChatTaskCandidate] = Field(default_factory=list, max_length=20)
+    user_profile: ChatUserProfile | None = None
     # 仅为兼容旧客户端保留；实际模型由后端按业务场景选择。
     model: str | None = None
     stream: bool = False
