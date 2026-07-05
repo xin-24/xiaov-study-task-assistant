@@ -8,6 +8,8 @@ import com.example.xiaovtask.model.PlanTaskResult;
 import com.example.xiaovtask.model.TaskExecutionPlan;
 import com.example.xiaovtask.model.StudyDayPlan;
 import com.example.xiaovtask.model.StudyPlanApplyResult;
+import com.example.xiaovtask.model.TaskFieldUpdate;
+import com.example.xiaovtask.model.UpdateTaskResult;
 
 import java.util.List;
 
@@ -82,6 +84,13 @@ public interface TaskRepository {
     void applyStudyDayPlan(
             StudyDayPlan plan,
             AppCallback<StudyPlanApplyResult> callback
+    );
+
+    void updateTaskField(
+            long cardId,
+            TaskFieldUpdate update,
+            String operationId,
+            AppCallback<UpdateTaskResult> callback
     );
 
     void toggleSubtask(long subtaskId, String newStatus, AppCallback<Boolean> callback);

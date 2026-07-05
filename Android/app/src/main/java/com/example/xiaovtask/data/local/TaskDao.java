@@ -101,6 +101,57 @@ public class TaskDao {
         return db.update(DBHelper.TABLE_LEARNING_CARD, values, "id=?", new String[]{String.valueOf(cardId)});
     }
 
+    public int updateTitle(SQLiteDatabase db, long cardId, String title, long updatedAt) {
+        ContentValues values = new ContentValues();
+        values.put("title", title);
+        values.put("updated_at", updatedAt);
+        return updateCard(db, cardId, values);
+    }
+
+    public int updateCourse(SQLiteDatabase db, long cardId, String course, long updatedAt) {
+        ContentValues values = new ContentValues();
+        values.put("subject", course);
+        values.put("updated_at", updatedAt);
+        return updateCard(db, cardId, values);
+    }
+
+    public int updateDeadline(
+            SQLiteDatabase db,
+            long cardId,
+            long deadline,
+            long latestStart,
+            long updatedAt
+    ) {
+        ContentValues values = new ContentValues();
+        values.put("deadline_time", deadline);
+        values.put("latest_start_time", latestStart);
+        values.put("updated_at", updatedAt);
+        return updateCard(db, cardId, values);
+    }
+
+    public int updateEstimatedDuration(
+            SQLiteDatabase db,
+            long cardId,
+            int estimatedDurationMinutes,
+            long latestStart,
+            long updatedAt
+    ) {
+        ContentValues values = new ContentValues();
+        values.put("estimated_duration_minutes", estimatedDurationMinutes);
+        values.put("latest_start_time", latestStart);
+        values.put("updated_at", updatedAt);
+        return updateCard(db, cardId, values);
+    }
+
+    private int updateCard(SQLiteDatabase db, long cardId, ContentValues values) {
+        return db.update(
+                DBHelper.TABLE_LEARNING_CARD,
+                values,
+                "id=?",
+                new String[]{String.valueOf(cardId)}
+        );
+    }
+
     public int updatePlanWindow(
             SQLiteDatabase db,
             long cardId,

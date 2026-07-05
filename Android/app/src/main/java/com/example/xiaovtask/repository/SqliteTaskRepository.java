@@ -31,13 +31,16 @@ import com.example.xiaovtask.model.StudyPlanApplyResult;
 import com.example.xiaovtask.model.StudyPlanItem;
 import com.example.xiaovtask.model.StudyPlanBlock;
 import com.example.xiaovtask.model.TaskExecutionPlan;
+import com.example.xiaovtask.model.TaskFieldUpdate;
 import com.example.xiaovtask.model.TaskOperationRecord;
+import com.example.xiaovtask.model.UpdateTaskResult;
 import com.example.xiaovtask.service.reminder.ReminderScheduler;
 import com.example.xiaovtask.util.AppExecutors;
 import com.example.xiaovtask.util.FocusDurationCalculator;
 import com.example.xiaovtask.util.LearningCardValidator;
 import com.example.xiaovtask.util.TaskMutationPolicy;
 import com.example.xiaovtask.util.StudyPlanValidator;
+import com.example.xiaovtask.util.TaskFieldUpdatePolicy;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -323,6 +326,381 @@ public class SqliteTaskRepository implements TaskRepository {
     ) {
         appExecutors.mainThread(() -> callback.onResult(AppResult.loading()));
         appExecutors.diskIO(() -> persistStudyDayPlan(plan, callback));
+    }
+
+    @Override
+    public void updateTaskField(
+            long cardId,
+            TaskFieldUpdate update,
+            String operationId,
+            AppCallback<UpdateTaskResult> callback
+    ) {
+        appExecutors.mainThread(() -> callback.onResult(AppResult.loading()));
+        appExecutors.diskIO(() -> persistTaskFieldUpdate(
+                cardId, update, operationId, callback
+        ));
+    }
+
+    private void persistTaskFieldUpdate(
+            long cardId,
+            TaskFieldUpdate update,
+            String operationId,
+            AppCallback<UpdateTaskResult> callback
+    ) {
+        SQLiteDatabase db = null;
+        boolean transactionStarted = false;
+        List<Reminder> previousReminders = new ArrayList<>();
+        List<Reminder> updatedReminders = new ArrayList<>();
+        try {
+            db = dbHelper.getWritableDatabase();
+            TaskOperationRecord replay = findReplay(
+                    db, operationId, TaskOperationType.UPDATE_FIELD
+            );
+            if (replay != null) {
+                deliverUpdateSuccess(callback, basicUpdateResult(replay.getTargetId()));
+                return;
+            }
+            LearningActionCard card = taskDao.getCardById(db, cardId);
+            String validationError = validateTaskFieldUpdate(db, card, update);
+            if (validationError != null) {
+                deliverUpdateFailure(callback, validationError, null);
+                return;
+            }
+            if (TaskFieldUpdate.FIELD_DEADLINE.equals(update.getField())) {
+                previousReminders = reminderDao.getPendingDeadlineReminders(db, cardId);
+            }
+            db.beginTransaction();
+            transactionStarted = true;
+            applyTaskFieldUpdate(
+                    db, card, update, previousReminders, updatedReminders
+            );
+            taskOperationDao.insertSuccess(
+                    db, operationId, TaskOperationType.UPDATE_FIELD, cardId,
+                    1, UpdateTaskResult.MESSAGE_SUCCESS, System.currentTimeMillis()
+            );
+            db.setTransactionSuccessful();
+        } catch (Exception exception) {
+            Log.e(AppConstants.TAG, "Failed to update task field", exception);
+            deliverUpdateFailure(callback, UpdateTaskResult.ERROR_FAILED, exception);
+            return;
+        } finally {
+            endTransactionSafely(db, transactionStarted, "update task field");
+        }
+        if (!TaskFieldUpdate.FIELD_DEADLINE.equals(update.getField())) {
+            deliverUpdateSuccess(callback, basicUpdateResult(cardId));
+            return;
+        }
+        List<Reminder> oldItems = previousReminders;
+        List<Reminder> newItems = updatedReminders;
+        appExecutors.networkIO(() -> replaceUpdatedDeadlineReminders(
+                cardId, oldItems, newItems, callback
+        ));
+    }
+
+    private String validateTaskFieldUpdate(
+            SQLiteDatabase db,
+            LearningActionCard card,
+            TaskFieldUpdate update
+    ) {
+        if (card == null) {
+            return UpdateTaskResult.ERROR_TASK_NOT_FOUND;
+        }
+        if (update == null || hasVersionChanged(card, update.getExpectedUpdatedAt())) {
+            return update == null
+                    ? UpdateTaskResult.ERROR_INVALID
+                    : UpdateTaskResult.ERROR_STATE_CHANGED;
+        }
+        if (!TaskStatus.TODO.equals(card.getStatus()) && !TaskStatus.DOING.equals(card.getStatus())) {
+            return UpdateTaskResult.ERROR_INVALID;
+        }
+        String field = update.getField();
+        if (TaskFieldUpdate.FIELD_TITLE.equals(field)) {
+            return isLengthBetween(update.getValue(), 1, 50) ? null : UpdateTaskResult.ERROR_INVALID;
+        }
+        if (TaskFieldUpdate.FIELD_COURSE.equals(field)) {
+            return update.getValue() != null && update.getValue().length() <= 30
+                    ? null : UpdateTaskResult.ERROR_INVALID;
+        }
+        if (TaskFieldUpdate.FIELD_DEADLINE.equals(field)) {
+            return isValidDeadlineUpdate(db, card, update.getDeadline())
+                    ? null : UpdateTaskResult.ERROR_INVALID;
+        }
+        if (TaskFieldUpdate.FIELD_ESTIMATED_DURATION.equals(field)) {
+            return isValidDurationUpdate(db, card, update.getEstimatedDurationMinutes())
+                    ? null : UpdateTaskResult.ERROR_INVALID;
+        }
+        return UpdateTaskResult.ERROR_INVALID;
+    }
+
+    private boolean isLengthBetween(String value, int min, int max) {
+        return value != null && value.trim().length() >= min && value.trim().length() <= max;
+    }
+
+    private boolean isValidDeadlineUpdate(
+            SQLiteDatabase db,
+            LearningActionCard card,
+            long deadline
+    ) {
+        long now = System.currentTimeMillis();
+        if (deadline <= now || card.getPlannedEndTime() != null
+                && card.getPlannedEndTime() > deadline) {
+            return false;
+        }
+        for (StudyPlanBlock block : studyPlanBlockDao.getFutureBlocksByCardId(
+                db, card.getId(), now
+        )) {
+            if (block.getPlannedEnd() > deadline) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean isValidDurationUpdate(
+            SQLiteDatabase db,
+            LearningActionCard card,
+            int durationMinutes
+    ) {
+        int committedMinutes = focusSessionDao.sumActualMinutesByCardId(db, card.getId());
+        for (StudyPlanBlock block : studyPlanBlockDao.getFutureBlocksByCardId(
+                db, card.getId(), System.currentTimeMillis()
+        )) {
+            committedMinutes += block.getPlannedMinutes();
+        }
+        return TaskFieldUpdatePolicy.isDurationValid(durationMinutes, committedMinutes);
+    }
+
+    private void applyTaskFieldUpdate(
+            SQLiteDatabase db,
+            LearningActionCard card,
+            TaskFieldUpdate update,
+            List<Reminder> previousReminders,
+            List<Reminder> updatedReminders
+    ) {
+        long now = System.currentTimeMillis();
+        int updatedRows;
+        switch (update.getField()) {
+            case TaskFieldUpdate.FIELD_TITLE:
+                updatedRows = taskDao.updateTitle(
+                        db, card.getId(), update.getValue().trim(), now
+                );
+                reminderDao.updateTitleByCardId(db, card.getId(), update.getValue().trim());
+                break;
+            case TaskFieldUpdate.FIELD_COURSE:
+                updatedRows = taskDao.updateCourse(db, card.getId(), update.getValue().trim(), now);
+                break;
+            case TaskFieldUpdate.FIELD_DEADLINE:
+                updatedRows = applyDeadlineUpdate(
+                        db, card, update.getDeadline(), now,
+                        previousReminders, updatedReminders
+                );
+                break;
+            case TaskFieldUpdate.FIELD_ESTIMATED_DURATION:
+                updatedRows = applyDurationUpdate(
+                        db, card, update.getEstimatedDurationMinutes(), now
+                );
+                break;
+            default:
+                throw new IllegalArgumentException("Unsupported task field");
+        }
+        if (updatedRows != 1) {
+            throw new IllegalStateException("Task field update affected " + updatedRows + " rows");
+        }
+    }
+
+    private int applyDeadlineUpdate(
+            SQLiteDatabase db,
+            LearningActionCard card,
+            long deadline,
+            long now,
+            List<Reminder> previousReminders,
+            List<Reminder> updatedReminders
+    ) {
+        int estimated = card.getEstimatedDurationMinutes() == null
+                ? 0 : card.getEstimatedDurationMinutes();
+        int actual = focusSessionDao.sumActualMinutesByCardId(db, card.getId());
+        long latestStart = TaskFieldUpdatePolicy.calculateLatestStart(
+                deadline, estimated, actual, now
+        );
+        int updated = taskDao.updateDeadline(db, card.getId(), deadline, latestStart, now);
+        shiftDeadlineReminders(
+                db, card, deadline, now, previousReminders, updatedReminders
+        );
+        return updated;
+    }
+
+    private int applyDurationUpdate(
+            SQLiteDatabase db,
+            LearningActionCard card,
+            int durationMinutes,
+            long now
+    ) {
+        int actual = focusSessionDao.sumActualMinutesByCardId(db, card.getId());
+        long latestStart = TaskFieldUpdatePolicy.calculateLatestStart(
+                card.getDeadline(), durationMinutes, actual, now
+        );
+        return taskDao.updateEstimatedDuration(
+                db, card.getId(), durationMinutes, latestStart, now
+        );
+    }
+
+    private void shiftDeadlineReminders(
+            SQLiteDatabase db,
+            LearningActionCard card,
+            long newDeadline,
+            long now,
+            List<Reminder> previousReminders,
+            List<Reminder> updatedReminders
+    ) {
+        for (Reminder reminder : previousReminders) {
+            long newRemindTime = TaskFieldUpdatePolicy.shiftReminderTime(
+                    card.getDeadline(), reminder.getRemindTime(), newDeadline
+            );
+            if (newRemindTime <= now) {
+                reminderDao.deleteReminderById(db, reminder.getId());
+            } else {
+                reminderDao.updateReminderTime(db, reminder.getId(), newRemindTime);
+                reminder.setRemindTime(newRemindTime);
+                reminder.setExternalEventId(null);
+                reminder.setExternalSource(null);
+                updatedReminders.add(reminder);
+            }
+        }
+    }
+
+    private UpdateTaskResult basicUpdateResult(long cardId) {
+        return new UpdateTaskResult(
+                cardId, true, false, null, UpdateTaskResult.MESSAGE_SUCCESS
+        );
+    }
+
+    private void replaceUpdatedDeadlineReminders(
+            long cardId,
+            List<Reminder> previousReminders,
+            List<Reminder> updatedReminders,
+            AppCallback<UpdateTaskResult> callback
+    ) {
+        if (previousReminders.isEmpty()) {
+            checkUpdatedReminderAvailability(
+                    cardId, updatedReminders, true, callback
+            );
+            return;
+        }
+        reminderScheduler.cancelReminders(previousReminders, cancelResult -> {
+            boolean cancelled = cancelResult.getStatus() == AppResult.Status.SUCCESS
+                    && Boolean.TRUE.equals(cancelResult.getData());
+            appExecutors.networkIO(() -> checkUpdatedReminderAvailability(
+                    cardId, updatedReminders, cancelled, callback
+            ));
+        });
+    }
+
+    private void checkUpdatedReminderAvailability(
+            long cardId,
+            List<Reminder> reminders,
+            boolean previousCancelled,
+            AppCallback<UpdateTaskResult> callback
+    ) {
+        if (reminders.isEmpty()) {
+            deliverUpdatedReminderResult(
+                    cardId, 0, 0, previousCancelled, false, null, callback
+            );
+            return;
+        }
+        reminderScheduler.checkAvailability(availabilityResult -> {
+            AvailabilityResult availability = availabilityResult.getData();
+            boolean available = availabilityResult.getStatus() == AppResult.Status.SUCCESS
+                    && availability != null
+                    && availability.getStatus() == AvailabilityResult.Status.AVAILABLE;
+            if (!available) {
+                boolean needPermission = availability != null
+                        && availability.getStatus() == AvailabilityResult.Status.PERMISSION_DENIED;
+                deliverUpdateSuccess(callback, new UpdateTaskResult(
+                        cardId, false, needPermission,
+                        availability == null ? null : availability.getPermissionToRequest(),
+                        UpdateTaskResult.MESSAGE_REMINDER_UNAVAILABLE
+                ));
+                return;
+            }
+            appExecutors.networkIO(() -> scheduleUpdatedReminder(
+                    cardId, reminders, 0, 0, previousCancelled, callback
+            ));
+        });
+    }
+
+    private void scheduleUpdatedReminder(
+            long cardId,
+            List<Reminder> reminders,
+            int index,
+            int scheduledCount,
+            boolean previousCancelled,
+            AppCallback<UpdateTaskResult> callback
+    ) {
+        if (index >= reminders.size()) {
+            deliverUpdatedReminderResult(
+                    cardId, reminders.size(), scheduledCount, previousCancelled,
+                    false, null, callback
+            );
+            return;
+        }
+        Reminder reminder = reminders.get(index);
+        reminderScheduler.scheduleReminder(reminder, scheduleResult -> {
+            ScheduleResult external = scheduleResult.getData();
+            boolean scheduled = scheduleResult.getStatus() == AppResult.Status.SUCCESS
+                    && external != null && external.isSuccess();
+            int nextCount = scheduled ? scheduledCount + 1 : scheduledCount;
+            if (scheduled && external.getExternalEventId() != null) {
+                appExecutors.diskIO(() -> backfillStudyPlanReminder(reminder, external, () ->
+                        appExecutors.networkIO(() -> scheduleUpdatedReminder(
+                                cardId, reminders, index + 1, nextCount,
+                                previousCancelled, callback
+                        ))
+                ));
+                return;
+            }
+            appExecutors.networkIO(() -> scheduleUpdatedReminder(
+                    cardId, reminders, index + 1, nextCount,
+                    previousCancelled, callback
+            ));
+        });
+    }
+
+    private void deliverUpdatedReminderResult(
+            long cardId,
+            int reminderCount,
+            int scheduledCount,
+            boolean previousCancelled,
+            boolean needPermission,
+            String permissionToRequest,
+            AppCallback<UpdateTaskResult> callback
+    ) {
+        String message = scheduledCount < reminderCount
+                ? UpdateTaskResult.MESSAGE_REMINDER_PARTIAL
+                : previousCancelled
+                ? UpdateTaskResult.MESSAGE_SUCCESS
+                : UpdateTaskResult.MESSAGE_CANCEL_WARNING;
+        deliverUpdateSuccess(callback, new UpdateTaskResult(
+                cardId,
+                scheduledCount == reminderCount && previousCancelled,
+                needPermission,
+                permissionToRequest,
+                message
+        ));
+    }
+
+    private void deliverUpdateSuccess(
+            AppCallback<UpdateTaskResult> callback,
+            UpdateTaskResult result
+    ) {
+        appExecutors.mainThread(() -> callback.onResult(AppResult.success(result)));
+    }
+
+    private void deliverUpdateFailure(
+            AppCallback<UpdateTaskResult> callback,
+            String message,
+            Exception exception
+    ) {
+        appExecutors.mainThread(() -> callback.onResult(AppResult.error(message, exception)));
     }
 
     private void persistStudyDayPlan(

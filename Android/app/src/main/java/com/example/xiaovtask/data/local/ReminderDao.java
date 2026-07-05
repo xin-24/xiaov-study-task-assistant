@@ -112,6 +112,56 @@ public class ReminderDao {
         return reminders;
     }
 
+    public List<Reminder> getPendingDeadlineReminders(SQLiteDatabase db, long cardId) {
+        List<Reminder> reminders = new ArrayList<>();
+        try (Cursor cursor = db.query(
+                DBHelper.TABLE_REMINDER,
+                null,
+                "card_id=? AND status=? AND remind_type NOT LIKE ?",
+                new String[]{String.valueOf(cardId), ReminderStatus.PENDING, "PLAN_START%"},
+                null,
+                null,
+                "remind_time ASC"
+        )) {
+            while (cursor.moveToNext()) {
+                reminders.add(readReminder(cursor));
+            }
+        }
+        return reminders;
+    }
+
+    public int updateTitleByCardId(SQLiteDatabase db, long cardId, String title) {
+        ContentValues values = new ContentValues();
+        values.put("title", title);
+        return db.update(
+                DBHelper.TABLE_REMINDER,
+                values,
+                "card_id=?",
+                new String[]{String.valueOf(cardId)}
+        );
+    }
+
+    public int updateReminderTime(SQLiteDatabase db, long reminderId, long remindTime) {
+        ContentValues values = new ContentValues();
+        values.put("remind_time", remindTime);
+        values.putNull("external_event_id");
+        values.putNull("external_source");
+        return db.update(
+                DBHelper.TABLE_REMINDER,
+                values,
+                "id=?",
+                new String[]{String.valueOf(reminderId)}
+        );
+    }
+
+    public int deleteReminderById(SQLiteDatabase db, long reminderId) {
+        return db.delete(
+                DBHelper.TABLE_REMINDER,
+                "id=?",
+                new String[]{String.valueOf(reminderId)}
+        );
+    }
+
     public void deletePlanStartReminders(SQLiteDatabase db, long cardId) {
         db.delete(
                 DBHelper.TABLE_REMINDER,
