@@ -12,7 +12,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.api.dependencies import AuthenticatedUser, require_authenticated_user
-from app.schemas.chat import ChatMessage
+from app.schemas.chat import ChatMessage, ChatUserProfile
 from app.services.task_action_request_store import (
     OperationConflictError,
     TaskActionRequestStore,
@@ -65,6 +65,7 @@ class TaskActionRequest(BaseModel):
     operation_id: str = Field(default_factory=lambda: uuid.uuid4().hex, min_length=8, max_length=64)
     task_candidates: list[TaskCandidate] = Field(default_factory=list, max_length=30)
     recent_messages: list[ChatMessage] = Field(default_factory=list, max_length=8)
+    user_profile: ChatUserProfile | None = None
 
 
 class StudyPlanItemResponse(BaseModel):
@@ -91,6 +92,7 @@ class TaskActionResponse(BaseModel):
     target_task: str
     field: str
     value: str
+    previous_value: str = ""
     confidence: float
     reply: str
     subtasks: list[str]
@@ -255,6 +257,7 @@ async def _parse_action_once(request: TaskActionRequest) -> TaskActionResponse:
         [candidate.model_dump() for candidate in request.task_candidates],
         request.recent_messages,
         request.operation_id,
+        request.user_profile,
     )
     return TaskActionResponse(**result)
 

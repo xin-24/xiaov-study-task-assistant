@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 
 from app.schemas.chat import ChatCompletionRequest, ChatMessage
 from app.services.llm_router import LlmUseCase
+from app.services.user_profile_context import build_user_profile_context
 from app.services.vivo_llm import VivoLlmService
 
 MINUTE_MILLIS = 60_000
@@ -38,6 +39,7 @@ SYSTEM_PROMPT = """你是“小V学习任务官”的任务操作决策器。
 - start_task：用户明确要现在开始某个任务。
 - cancel_task：用户明确要取消、放弃或不再做某个任务。
 - delete_task：用户明确要从任务列表删除某个任务。
+- update_task_field：用户明确要修改已有任务的标题、科目、截止时间或预计用时。
 - plan_task_execution：用户明确要为已有任务设置执行时间、拆解步骤、专注时长和提醒。
 - create_task_from_chat：用户明确要把本轮描述新建为学习任务。
 - start_focus_session：用户明确要为已有任务立即开始计时专注。
@@ -51,7 +53,7 @@ SYSTEM_PROMPT = """你是“小V学习任务官”的任务操作决策器。
 4. 代词只能在最近对话和任务快照能唯一确定对象时使用；有多个候选时必须询问用户。
 5. 用户同时提到多个任务但没有明确每个任务的操作时，不调用工具。
 6. 一条消息包含多个无关操作时不得只执行其中一部分。执行时间、拆解步骤、专注时长和提醒属于同一个计划操作，可合并调用 plan_task_execution。
-7. 修改已有任务的标题/截止时间、仅设置截止提醒和查询任务不属于当前工具，不得替换成相近操作。
+7. 修改已有任务字段使用 update_task_field，且一轮只修改一个字段；仅设置提醒和查询任务不属于当前工具，不得替换成相近操作。
 8. 计划必须同时有明确的任务名称和未来开始时间；缺少开始时间时只询问用户何时开始。
 9. 用户没有指定专注时长时使用25分钟；没有指定提醒时使用10分钟；生成1至6个具体、可执行、不重复的子任务。
 10. planned_start 必须根据系统提供的 Asia/Shanghai 当前时间输出为 yyyy-MM-dd HH:mm，不得使用过去时间。
@@ -61,7 +63,11 @@ SYSTEM_PROMPT = """你是“小V学习任务官”的任务操作决策器。
 14. 用户明确要专注但没有指定时长时使用25分钟，允许范围为5至180分钟。
     15. 全局计划只能安排快照中 TODO/DOING 任务，不能覆盖已完成子任务，不能超过任务DDL或用户可用时间窗。
     16. 每个已有任务工具都必须输出快照中的 task_id；任务不唯一时不得自行选择。
-    17. 同一任务可拆成多个时间块；各块累计时长不得超过“预计总时长-实际专注时长”，较长任务应按用户指定轮次拆分。
+17. 同一任务可拆成多个时间块；各块累计时长不得超过“预计总时长-实际专注时长”，较长任务应按用户指定轮次拆分。
+18. 如果最近一轮是你为任务操作追问缺失字段，用户本轮用“七点”“明天”“高数”等短句补充，必须结合最近对话继续原操作。信息齐全后调用对应工具，不得只输出任务整理摘要；仍有歧义时只追问剩余字段。
+19. “结束/终止任务”无法唯一表示完成还是取消，不得自行选择；必须追问用户是“已完成”还是“不再做并取消”。
+20. “请记录/记一下/录入/加入任务”表示明确的新建意图。考试、答辩、课程等事项已给出明确未来发生时间时，该时间可作为任务截止时间，信息齐全必须调用 create_task_from_chat，不得再次追问同一个时间。
+21. 如果上一轮为创建任务补充信息或确认信息，用户回复“是/好的/确认”，应结合最近对话生成创建提案；只有字段仍缺失时才继续追问，禁止退回只读回答。
 
 【target_task 抽取规则】
 1. 只从用户本轮原话中抽取任务名称或有区分度的关键词，尽量保留原文。
@@ -105,6 +111,20 @@ SYSTEM_PROMPT = """你是“小V学习任务官”的任务操作决策器。
       "type": "object",
       "properties": {"task_id": {"type": "integer", "description": "当前任务快照中的稳定ID"}, "target_task": {"type": "string", "description": "任务快照中的真实标题"}},
       "required": ["task_id", "target_task"]
+    }
+  },
+  {
+    "name": "update_task_field",
+    "description": "修改一个已有学习任务的单个基础字段",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "task_id": {"type": "integer", "description": "当前任务快照中的稳定ID"},
+        "target_task": {"type": "string", "description": "任务快照中的真实标题"},
+        "field": {"type": "string", "enum": ["title", "course", "deadline", "estimated_duration_minutes"]},
+        "value": {"type": "string", "description": "新值；deadline使用yyyy-MM-dd HH:mm，预计用时使用整数字符串"}
+      },
+      "required": ["task_id", "target_task", "field", "value"]
     }
   },
   {
@@ -198,7 +218,7 @@ SYSTEM_PROMPT = """你是“小V学习任务官”的任务操作决策器。
 <APIs>
 [{"name": "函数名", "parameters": {"target_task": "任务关键词"}}]
 </APIs>
-调用 plan_task_execution 或 create_task_from_chat 时必须在 parameters 中输出工具定义的全部字段。
+调用 update_task_field、plan_task_execution 或 create_task_from_chat 时必须在 parameters 中输出工具定义的全部字段。
 工具调用时不需要生成用户回复或确认文案；确认文案由后端和客户端统一生成。
 如果 <APIs>...</APIs> 前后还有任何其他文字，整个输出都会被视为无效。
 
@@ -258,13 +278,33 @@ SYSTEM_PROMPT = """你是“小V学习任务官”的任务操作决策器。
 </APIs>
 
 用户：帮我安排高数作业
-输出：你想什么时候开始做高数作业？"""
+输出：你想什么时候开始做高数作业？
+
+快照：ID=31; 标题=高数作业; DDL=2026-07-05 23:59
+用户：把高数作业截止时间改到7月6日晚上八点
+输出：
+<APIs>
+[{"name":"update_task_field","parameters":{"task_id":31,"target_task":"高数作业","field":"deadline","value":"2026-07-06 20:00"}}]
+</APIs>
+
+快照：ID=31; 标题=高数作业
+用户：结束高数作业
+输出：你是已经完成高数作业，还是不再做并取消它？
+
+示例当前时间：2026-07-03 20:00
+快照：当前没有可用的已存任务
+用户：我明天下午一点有一场数学考试，请记录
+输出：
+<APIs>
+[{"name":"create_task_from_chat","parameters":{"title":"参加数学考试","course":"数学","deadline":"2026-07-04 13:00","subtasks":["复习考试范围","准备准考证和文具","提前到达考场"],"estimated_duration_minutes":60,"reminder_before_minutes":60}}]
+</APIs>"""
 
 FUNCTION_ACTIONS = {
     "complete_task": "complete",
     "start_task": "start",
     "cancel_task": "cancel",
     "delete_task": "delete",
+    "update_task_field": "update_task",
     "plan_task_execution": "plan_execution",
     "create_task_from_chat": "create_task",
     "start_focus_session": "start_focus",
@@ -283,12 +323,12 @@ async def parse_task_action(
         task_candidates: list[dict] | None = None,
         recent_messages: list[ChatMessage] | None = None,
         operation_id: str = "",
+        user_profile: object = None,
 ) -> dict:
     """Use recent dialogue and a validated local task snapshot for one assistant turn."""
     candidates = task_candidates or []
     messages = [ChatMessage(role="system", content=_build_system_prompt(
-        current_time_millis,
-        candidates,
+        current_time_millis, candidates, user_profile,
     ))]
     for message in (recent_messages or [])[-6:]:
         # 客户端不能注入system角色；服务端系统提示是唯一可信指令来源。
@@ -302,27 +342,39 @@ async def parse_task_action(
             # 上游使用流式传输降低长时间无响应风险；服务端仍缓冲完整内容后才解析FC。
             stream=True,
         ),
-        _resolve_action_use_case(user_message),
+        _resolve_action_use_case(user_message, recent_messages),
     )
     return _parse_response(response.content, current_time_millis, candidates, operation_id)
 
 
-def _build_system_prompt(current_time_millis: int, task_candidates: list[dict] | None = None) -> str:
+def _build_system_prompt(
+        current_time_millis: int,
+        task_candidates: list[dict] | None = None,
+        user_profile: object = None,
+) -> str:
     current_time = datetime.fromtimestamp(
         current_time_millis / 1000,
         tz=SHANGHAI_ZONE,
     ).strftime("%Y-%m-%d %H:%M:%S %A")
-    return (
+    prompt = (
         SYSTEM_PROMPT
         + f"\n\n【可信当前时间】\nAsia/Shanghai 当前时间为 {current_time}。"
         + _format_task_snapshot(task_candidates or [])
     )
+    profile_context = build_user_profile_context(user_profile)
+    return prompt + (f"\n\n{profile_context}" if profile_context else "")
 
 
-def _resolve_action_use_case(user_message: str) -> LlmUseCase:
+def _resolve_action_use_case(
+        user_message: str,
+        recent_messages: list[ChatMessage] | None = None,
+) -> LlmUseCase:
     planning_phrases = ("安排", "计划", "重排", "重新安排", "冲突", "先做什么")
+    context = "\n".join(
+        [message.content for message in (recent_messages or [])[-4:]] + [user_message]
+    )
     return LlmUseCase.PLANNING if any(
-        phrase in user_message for phrase in planning_phrases
+        phrase in context for phrase in planning_phrases
     ) else LlmUseCase.TASK_ACTION
 
 
@@ -421,6 +473,10 @@ def _parse_function_action(
         )
     if action == "create_task":
         return _parse_create_action(parameters, current_time_millis, operation_id)
+    if action == "update_task":
+        return _parse_update_action(
+            parameters, current_time_millis, task_candidates, operation_id
+        )
     if action == "start_focus":
         return _parse_focus_action(parameters, task_candidates, operation_id)
     if action in {"plan_study_day", "replan_study_day"}:
@@ -540,6 +596,111 @@ def _parse_create_action(
         "reminder_before_minutes": reminder_minutes,
     })
     return result
+
+
+def _parse_update_action(
+        parameters: dict,
+        current_time_millis: int,
+        task_candidates: list[dict],
+        operation_id: str,
+) -> dict | None:
+    target_task = str(parameters.get("target_task") or "").strip()[:50]
+    field = str(parameters.get("field") or "").strip()
+    raw_value = parameters.get("value")
+    candidate, candidate_ids = _resolve_task_candidate(parameters, task_candidates)
+    if candidate is None and len(candidate_ids) > 1:
+        result = _build_ambiguous_action("update_task", target_task, candidate_ids, operation_id)
+        result.update({"field": field, "value": str(raw_value or "")})
+        return result
+    if candidate is None:
+        return _default_action(
+            reply="没有找到要修改的当前任务。",
+            operation_id=operation_id,
+            response_type="clarification",
+            match_type="not_found",
+        )
+    parsed_value = _parse_task_field_value(
+        field, raw_value, current_time_millis, candidate
+    )
+    if parsed_value is None:
+        return None
+    result = _build_function_action(
+        "update_task", str(candidate.get("title") or target_task)[:50], operation_id
+    )
+    result.update({
+        "field": field,
+        "value": parsed_value["display_value"],
+        "previous_value": _previous_task_field_value(field, candidate),
+        "target_task_id": int(candidate.get("task_id")),
+        "expected_updated_at": int(candidate.get("updated_at") or 0),
+        "candidate_task_ids": [int(candidate.get("task_id"))],
+        "match_type": _resolved_match_type(parameters, candidate),
+    })
+    if field == "deadline":
+        result["deadline"] = parsed_value["deadline"]
+    if field == "estimated_duration_minutes":
+        result["estimated_duration_minutes"] = parsed_value["duration"]
+    return result
+
+
+def _parse_task_field_value(
+        field: str,
+        raw_value: object,
+        current_time_millis: int,
+        candidate: dict,
+) -> dict | None:
+    text_value = str(raw_value if raw_value is not None else "").strip()
+    if field == "title":
+        return {"display_value": text_value[:50]} if text_value else None
+    if field == "course":
+        return {"display_value": text_value[:30]}
+    if field == "deadline":
+        deadline = _parse_local_time(text_value)
+        if deadline is None or deadline <= current_time_millis:
+            return None
+        if _candidate_plan_end(candidate) > deadline:
+            return None
+        return {"display_value": _format_millis(deadline), "deadline": deadline}
+    if field == "estimated_duration_minutes":
+        try:
+            duration = int(text_value)
+        except ValueError:
+            return None
+        if not 10 <= duration <= 600 or not _duration_fits_progress(duration, candidate):
+            return None
+        return {"display_value": f"{duration}分钟", "duration": duration}
+    return None
+
+
+def _candidate_plan_end(candidate: dict) -> int:
+    latest_end = int(candidate.get("planned_end") or 0)
+    for block in candidate.get("plan_blocks") or []:
+        if isinstance(block, dict):
+            latest_end = max(latest_end, int(block.get("planned_end") or 0))
+    return latest_end
+
+
+def _duration_fits_progress(duration: int, candidate: dict) -> bool:
+    actual = int(candidate.get("actual_focus_minutes") or 0)
+    planned = sum(
+        int(block.get("planned_minutes") or 0)
+        for block in (candidate.get("plan_blocks") or [])
+        if isinstance(block, dict)
+    )
+    return duration >= actual + planned
+
+
+def _previous_task_field_value(field: str, candidate: dict) -> str:
+    if field == "title":
+        return str(candidate.get("title") or "")
+    if field == "course":
+        return str(candidate.get("course") or "未分类")
+    if field == "deadline":
+        return _format_millis(candidate.get("deadline"))
+    if field == "estimated_duration_minutes":
+        duration = candidate.get("estimated_duration_minutes")
+        return f"{duration}分钟" if isinstance(duration, int) else "未设置"
+    return ""
 
 
 def _parse_focus_action(
@@ -892,6 +1053,7 @@ def _build_function_action(
         "target_task": target_task,
         "field": "",
         "value": "",
+        "previous_value": "",
         "confidence": 0.0,
         "reply": ACTION_CONFIRMATION_REPLY,
         "subtasks": [],
@@ -941,6 +1103,7 @@ def _default_action(
         "target_task": "",
         "field": "",
         "value": "",
+        "previous_value": "",
         "confidence": 0.0,
         "reply": reply,
         "subtasks": [],
