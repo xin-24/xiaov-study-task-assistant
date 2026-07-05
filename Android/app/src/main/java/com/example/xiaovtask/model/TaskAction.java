@@ -16,6 +16,7 @@ public class TaskAction {
     private String targetTask;
     private String field;
     private String value;
+    private String previousValue;
     private double confidence;
     private String reply;
     private final List<String> subtasks = new ArrayList<>();
@@ -95,6 +96,14 @@ public class TaskAction {
 
     public void setValue(String value) {
         this.value = value;
+    }
+
+    public String getPreviousValue() {
+        return previousValue;
+    }
+
+    public void setPreviousValue(String previousValue) {
+        this.previousValue = previousValue;
     }
 
     public double getConfidence() {
