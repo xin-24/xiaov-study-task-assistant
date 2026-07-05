@@ -21,7 +21,9 @@ import com.example.xiaovtask.model.StudyDayPlan;
 import com.example.xiaovtask.model.StudyPlanApplyResult;
 import com.example.xiaovtask.model.TaskAction;
 import com.example.xiaovtask.model.TaskExecutionPlan;
+import com.example.xiaovtask.model.TaskFieldUpdate;
 import com.example.xiaovtask.model.TaskSelectionRequest;
+import com.example.xiaovtask.model.UpdateTaskResult;
 import com.example.xiaovtask.repository.ChatRepository;
 import com.example.xiaovtask.repository.FocusRepository;
 import com.example.xiaovtask.repository.ProactivePromptRepository;
@@ -54,6 +56,7 @@ public class AskVViewModel {
     private final MutableLiveData<FocusSession> focusSessionResult = new MutableLiveData<>();
     private final MutableLiveData<TaskSelectionRequest> taskSelectionRequest = new MutableLiveData<>();
     private final MutableLiveData<StudyPlanApplyResult> studyPlanResult = new MutableLiveData<>();
+    private final MutableLiveData<UpdateTaskResult> updateTaskResult = new MutableLiveData<>();
     private final MutableLiveData<AppResult<ProactivePrompt>> proactivePromptResult = new MutableLiveData<>();
     private final MutableLiveData<AppResult<Uri>> voiceRecordingResult = new MutableLiveData<>();
     private final MutableLiveData<AppResult<String>> voiceTranscriptionResult = new MutableLiveData<>();
@@ -107,6 +110,10 @@ public class AskVViewModel {
 
     public LiveData<StudyPlanApplyResult> getStudyPlanResult() {
         return studyPlanResult;
+    }
+
+    public LiveData<UpdateTaskResult> getUpdateTaskResult() {
+        return updateTaskResult;
     }
 
     public LiveData<AppResult<ProactivePrompt>> getProactivePromptResult() {
@@ -384,6 +391,9 @@ public class AskVViewModel {
                     }
                 });
                 break;
+            case "update_task":
+                updateTaskField(task, action);
+                break;
             case "plan_execution":
                 applyExecutionPlan(task, action);
                 break;
@@ -394,6 +404,34 @@ public class AskVViewModel {
                 taskOperationResult.postValue("暂不支持该操作");
                 break;
         }
+    }
+
+    private void updateTaskField(LearningActionCard task, TaskAction action) {
+        TaskFieldUpdate update = new TaskFieldUpdate(
+                action.getField(),
+                action.getValue(),
+                action.getDeadline(),
+                action.getEstimatedDurationMinutes(),
+                action.getExpectedUpdatedAt()
+        );
+        taskRepository.updateTaskField(
+                task.getId(), update, action.getOperationId(), result -> {
+                    if (result.getStatus() == AppResult.Status.LOADING) {
+                        return;
+                    }
+                    if (result.getStatus() == AppResult.Status.SUCCESS
+                            && result.getData() != null) {
+                        updateTaskResult.postValue(result.getData());
+                        loadMessages();
+                        reportToolResult(action, "任务字段已修改：" + action.getField());
+                        return;
+                    }
+                    releaseOperation(action);
+                    taskOperationResult.postValue(result.getMessage() == null
+                            ? UpdateTaskResult.ERROR_FAILED
+                            : result.getMessage());
+                }
+        );
     }
 
     private void applyExecutionPlan(LearningActionCard task, TaskAction action) {
@@ -511,6 +549,7 @@ public class AskVViewModel {
                 || "start".equals(actionType)
                 || "cancel".equals(actionType)
                 || "delete".equals(actionType)
+                || "update_task".equals(actionType)
                 || "plan_execution".equals(actionType)
                 || "create_task".equals(actionType)
                 || "start_focus".equals(actionType)

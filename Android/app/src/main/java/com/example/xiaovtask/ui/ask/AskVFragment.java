@@ -41,6 +41,8 @@ import com.example.xiaovtask.model.StudyPlanApplyResult;
 import com.example.xiaovtask.model.StudyPlanItem;
 import com.example.xiaovtask.model.TaskAction;
 import com.example.xiaovtask.model.TaskSelectionRequest;
+import com.example.xiaovtask.model.TaskFieldUpdate;
+import com.example.xiaovtask.model.UpdateTaskResult;
 import com.example.xiaovtask.ui.HoldToTalkTouchController;
 import com.example.xiaovtask.ui.main.MainActivity;
 import com.example.xiaovtask.util.LoadingAnimationUtil;
@@ -75,6 +77,7 @@ public class AskVFragment extends Fragment {
     private Observer<FocusSession> focusSessionObserver;
     private Observer<TaskSelectionRequest> taskSelectionObserver;
     private Observer<StudyPlanApplyResult> studyPlanObserver;
+    private Observer<UpdateTaskResult> updateTaskObserver;
     private Observer<AppResult<ProactivePrompt>> proactivePromptObserver;
     private Observer<AppResult<Uri>> voiceRecordingObserver;
     private Observer<AppResult<String>> voiceTranscriptionObserver;
@@ -141,6 +144,9 @@ public class AskVFragment extends Fragment {
         }
         if (viewModel != null && studyPlanObserver != null) {
             viewModel.getStudyPlanResult().removeObserver(studyPlanObserver);
+        }
+        if (viewModel != null && updateTaskObserver != null) {
+            viewModel.getUpdateTaskResult().removeObserver(updateTaskObserver);
         }
         if (viewModel != null && proactivePromptObserver != null) {
             viewModel.getProactivePromptResult().removeObserver(proactivePromptObserver);
@@ -226,6 +232,8 @@ public class AskVFragment extends Fragment {
         viewModel.getTaskSelectionRequest().observeForever(taskSelectionObserver);
         studyPlanObserver = this::renderStudyPlanResult;
         viewModel.getStudyPlanResult().observeForever(studyPlanObserver);
+        updateTaskObserver = this::renderUpdateTaskResult;
+        viewModel.getUpdateTaskResult().observeForever(updateTaskObserver);
         proactivePromptObserver = this::renderProactivePrompt;
         viewModel.getProactivePromptResult().observeForever(proactivePromptObserver);
         voiceRecordingObserver = this::renderVoiceRecordingResult;
@@ -394,6 +402,10 @@ public class AskVFragment extends Fragment {
             showPlanExecutionConfirmation(action);
             return;
         }
+        if ("update_task".equals(action.getAction())) {
+            showUpdateTaskConfirmation(action);
+            return;
+        }
         if ("plan_study_day".equals(action.getAction())
                 || "replan_study_day".equals(action.getAction())) {
             showStudyDayPlanConfirmation(action);
@@ -460,6 +472,42 @@ public class AskVFragment extends Fragment {
                         viewModel.executeTaskAction(action)
                 )
                 .show();
+    }
+
+    private void showUpdateTaskConfirmation(TaskAction action) {
+        String message = getString(
+                R.string.ask_update_task_confirmation_format,
+                action.getTargetTask(),
+                getUpdateFieldLabel(action.getField()),
+                action.getPreviousValue(),
+                action.getValue()
+        );
+        message = appendMatchEvidence(message, action);
+        new AlertDialog.Builder(getActivity())
+                .setTitle(R.string.ask_update_task_confirmation_title)
+                .setMessage(message)
+                .setNegativeButton(R.string.common_cancel, (dialog, which) -> rejectProposal(action))
+                .setNeutralButton(R.string.ask_action_adjust, (dialog, which) -> prepareAdjustment(action))
+                .setPositiveButton(R.string.ask_action_confirmation_execute, (dialog, which) ->
+                        viewModel.executeTaskAction(action)
+                )
+                .show();
+    }
+
+    private String getUpdateFieldLabel(String field) {
+        if (TaskFieldUpdate.FIELD_TITLE.equals(field)) {
+            return getString(R.string.ask_update_field_title);
+        }
+        if (TaskFieldUpdate.FIELD_COURSE.equals(field)) {
+            return getString(R.string.ask_update_field_course);
+        }
+        if (TaskFieldUpdate.FIELD_DEADLINE.equals(field)) {
+            return getString(R.string.ask_update_field_deadline);
+        }
+        if (TaskFieldUpdate.FIELD_ESTIMATED_DURATION.equals(field)) {
+            return getString(R.string.ask_update_field_duration);
+        }
+        return getString(R.string.ask_update_field_unknown);
     }
 
     private void showTaskSelection(TaskSelectionRequest request) {
@@ -866,6 +914,12 @@ public class AskVFragment extends Fragment {
                 message = getString(R.string.ask_study_plan_task_unavailable);
             } else if (StudyPlanApplyResult.ERROR_APPLY_FAILED.equals(message)) {
                 message = getString(R.string.ask_study_plan_apply_failed);
+            } else if (UpdateTaskResult.ERROR_INVALID.equals(message)) {
+                message = getString(R.string.ask_update_task_invalid);
+            } else if (UpdateTaskResult.ERROR_TASK_NOT_FOUND.equals(message)) {
+                message = getString(R.string.ask_update_task_not_found);
+            } else if (UpdateTaskResult.ERROR_FAILED.equals(message)) {
+                message = getString(R.string.ask_update_task_failed);
             }
             Toast.makeText(getActivity(), message, Toast.LENGTH_SHORT).show();
         }
@@ -947,6 +1001,26 @@ public class AskVFragment extends Fragment {
         Toast.makeText(getActivity(), messageRes, Toast.LENGTH_SHORT).show();
     }
 
+    private void renderUpdateTaskResult(UpdateTaskResult result) {
+        if (result == null || getActivity() == null) {
+            return;
+        }
+        if (result.isNeedPermission() && getActivity() instanceof MainActivity) {
+            ((MainActivity) getActivity()).requestReminderPermission(
+                    result.getPermissionToRequest()
+            );
+        }
+        int messageRes = R.string.ask_update_task_success;
+        if (UpdateTaskResult.MESSAGE_REMINDER_UNAVAILABLE.equals(result.getMessage())) {
+            messageRes = R.string.ask_update_task_reminder_unavailable;
+        } else if (UpdateTaskResult.MESSAGE_REMINDER_PARTIAL.equals(result.getMessage())) {
+            messageRes = R.string.ask_update_task_reminder_partial;
+        } else if (UpdateTaskResult.MESSAGE_CANCEL_WARNING.equals(result.getMessage())) {
+            messageRes = R.string.ask_update_task_cancel_warning;
+        }
+        Toast.makeText(getActivity(), messageRes, Toast.LENGTH_SHORT).show();
+    }
+
     private void renderProactivePrompt(AppResult<ProactivePrompt> result) {
         if (result.getStatus() == AppResult.Status.LOADING) {
             return;
@@ -968,6 +1042,7 @@ public class AskVFragment extends Fragment {
             case "start": return "开始";
             case "cancel": return "取消";
             case "delete": return "删除";
+            case "update_task": return "修改";
             case "query": return "查询";
             case "modify": return "修改";
             case "remind": return "设置提醒";
