@@ -13,6 +13,7 @@ import com.example.xiaovtask.model.StudyPlanItem;
 import com.example.xiaovtask.model.StudyPlanBlock;
 import com.example.xiaovtask.model.SubTask;
 import com.example.xiaovtask.model.TaskAction;
+import com.example.xiaovtask.model.UserProfile;
 import com.example.xiaovtask.service.auth.AuthHeaderProvider;
 import com.example.xiaovtask.util.AppExecutors;
 import com.example.xiaovtask.util.BackendUrlProvider;
@@ -62,17 +63,24 @@ public class RemoteAskVService implements AskVService {
     }
 
     @Override
-    public void ask(List<ChatMessage> messages, AppCallback<String> callback) {
-        appExecutors.networkIO(() -> requestAnswer(messages, null, callback));
+    public void ask(
+            List<ChatMessage> messages,
+            UserProfile userProfile,
+            AppCallback<String> callback
+    ) {
+        appExecutors.networkIO(() -> requestAnswer(messages, null, userProfile, callback));
     }
 
     @Override
     public void askWithTaskContext(
             List<ChatMessage> messages,
             List<LearningActionCard> taskCandidates,
+            UserProfile userProfile,
             AppCallback<String> callback
     ) {
-        appExecutors.networkIO(() -> requestAnswer(messages, taskCandidates, callback));
+        appExecutors.networkIO(() -> requestAnswer(
+                messages, taskCandidates, userProfile, callback
+        ));
     }
 
     @Override
@@ -84,12 +92,14 @@ public class RemoteAskVService implements AskVService {
     public void askWithActions(
             List<ChatMessage> messages,
             List<LearningActionCard> taskCandidates,
+            UserProfile userProfile,
             String operationId,
             AppCallback<TaskAction> callback
     ) {
         appExecutors.networkIO(() -> requestAssistantTurn(
                 messages,
                 taskCandidates,
+                userProfile,
                 operationId,
                 callback
         ));
@@ -98,13 +108,16 @@ public class RemoteAskVService implements AskVService {
     private void requestAssistantTurn(
             List<ChatMessage> messages,
             List<LearningActionCard> taskCandidates,
+            UserProfile userProfile,
             String operationId,
             AppCallback<TaskAction> callback
     ) {
         Exception lastException = null;
         for (String actionUrl : buildActionStreamUrls()) {
             try {
-                String body = buildActionRequestBody(messages, taskCandidates, operationId);
+                String body = buildActionRequestBody(
+                        messages, taskCandidates, userProfile, operationId
+                );
                 if (requestTaskActionStreamFromUrl(actionUrl, body, callback)) {
                     return;
                 }
@@ -239,6 +252,7 @@ public class RemoteAskVService implements AskVService {
         action.setTargetTaskId(json.optLong("target_task_id", 0L));
         action.setField(json.optString("field", ""));
         action.setValue(json.optString("value", ""));
+        action.setPreviousValue(json.optString("previous_value", ""));
         action.setConfidence(json.optDouble("confidence", 0.0));
         action.setReply(json.optString("reply", ""));
         JSONArray subtasks = json.optJSONArray("subtasks");
@@ -332,17 +346,19 @@ public class RemoteAskVService implements AskVService {
     private String buildActionRequestBody(
             List<ChatMessage> messages,
             List<LearningActionCard> taskCandidates,
+            UserProfile userProfile,
             String operationId
     ) throws Exception {
-        return new JSONObject()
+        JSONObject request = new JSONObject()
                 .put("message", findLastUserMessage(messages))
                 .put("current_time_millis", System.currentTimeMillis())
                 .put("operation_id", operationId)
                 .put("task_candidates", buildTaskCandidates(
                         prioritizeTaskCandidates(taskCandidates, findLastUserMessage(messages))
                 ))
-                .put("recent_messages", buildRecentMessages(messages))
-                .toString();
+                .put("recent_messages", buildRecentMessages(messages));
+        putUserProfile(request, userProfile);
+        return request.toString();
     }
 
     private String findLastUserMessage(List<ChatMessage> messages) {
@@ -500,13 +516,16 @@ public class RemoteAskVService implements AskVService {
     private void requestAnswer(
             List<ChatMessage> messages,
             List<LearningActionCard> taskCandidates,
+            UserProfile userProfile,
             AppCallback<String> callback
     ) {
         Exception lastConnectionException = null;
         for (String chatUrl : chatUrls) {
             try {
                 Log.d(TAG, "Requesting XiaoV backend: " + chatUrl);
-                if (requestAnswerFromUrl(chatUrl, messages, taskCandidates, callback)) {
+                if (requestAnswerFromUrl(
+                        chatUrl, messages, taskCandidates, userProfile, callback
+                )) {
                     return;
                 }
             } catch (Exception exception) {
@@ -528,6 +547,7 @@ public class RemoteAskVService implements AskVService {
             String chatUrl,
             List<ChatMessage> messages,
             List<LearningActionCard> taskCandidates,
+            UserProfile userProfile,
             AppCallback<String> callback
     ) throws Exception {
         HttpURLConnection connection = null;
@@ -538,7 +558,7 @@ public class RemoteAskVService implements AskVService {
                     "text/event-stream"
             );
 
-            writeBody(connection, buildRequestBody(messages, taskCandidates));
+            writeBody(connection, buildRequestBody(messages, taskCandidates, userProfile));
             int responseCode = connection.getResponseCode();
             authHeaderProvider.handleResponseCode(responseCode);
             if (responseCode >= 200 && responseCode < 300) {
@@ -580,7 +600,8 @@ public class RemoteAskVService implements AskVService {
 
     private String buildRequestBody(
             List<ChatMessage> chatMessages,
-            List<LearningActionCard> taskCandidates
+            List<LearningActionCard> taskCandidates,
+            UserProfile userProfile
     ) throws Exception {
         JSONArray messages = new JSONArray();
         messages.put(new JSONObject()
@@ -611,7 +632,30 @@ public class RemoteAskVService implements AskVService {
                     findLastUserMessage(chatMessages)
             )));
         }
+        putUserProfile(request, userProfile);
         return request.toString();
+    }
+
+    /** 个人档案使用独立结构化字段传输，由后端重新包装为可信系统上下文。 */
+    private void putUserProfile(JSONObject request, UserProfile profile) throws Exception {
+        if (profile == null) {
+            return;
+        }
+        JSONObject payload = new JSONObject();
+        putIfPresent(payload, "name", profile.getName());
+        putIfPresent(payload, "major", profile.getMajor());
+        putIfPresent(payload, "grade", profile.getGrade());
+        putIfPresent(payload, "task_preference", profile.getTaskPreference());
+        putIfPresent(payload, "notes", profile.getNotes());
+        if (payload.length() > 0) {
+            request.put("user_profile", payload);
+        }
+    }
+
+    private void putIfPresent(JSONObject payload, String key, String value) throws Exception {
+        if (value != null && !value.trim().isEmpty()) {
+            payload.put(key, value.trim());
+        }
     }
 
     private String buildCurrentTimeSystemPrompt() {
