@@ -1,2 +1,5 @@
 docs/
 backend/tests/
+Android/app/.DS_Store
+Android/app/release/
+*.tar
