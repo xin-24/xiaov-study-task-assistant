@@ -8,6 +8,12 @@ public final class AppConstants {
     public static final String ERROR_TASK_CREATE_INVALID = "TASK_CREATE_INVALID";
     public static final String ERROR_FOCUS_START_FAILED = "FOCUS_START_FAILED";
     public static final String ERROR_FOCUS_INVALID_DURATION = "FOCUS_INVALID_DURATION";
+    public static final String ERROR_AI_ANALYSIS_TIMEOUT = "AI_ANALYSIS_TIMEOUT";
+    public static final String ERROR_AI_RATE_LIMITED = "AI_RATE_LIMITED";
+    public static final String ERROR_AI_BUSY = "AI_BUSY";
+    public static final String ERROR_AI_NETWORK_UNAVAILABLE = "AI_NETWORK_UNAVAILABLE";
+    public static final String ERROR_AI_OPERATION_CONFLICT = "AI_OPERATION_CONFLICT";
+    public static final String ERROR_AI_REQUEST_FAILED = "AI_REQUEST_FAILED";
     public static final String EXTRA_REMINDER_ID = "extra_reminder_id";
     public static final String ACTION_REMINDER_ALARM = "com.example.xiaovtask.ACTION_REMINDER_ALARM";
     public static final String ACTION_APP_NOTIFICATION_SETTINGS = "android.settings.APP_NOTIFICATION_SETTINGS";
@@ -22,6 +28,7 @@ public final class AppConstants {
     public static final String NOTICE_RECOGNIZE_PATH = "/ai/notice/recognize";
     public static final String NOTICE_RECOGNIZE_IMAGE_PATH = "/ai/notice/recognize-image";
     public static final String TASK_ACTION_PARSE_PATH = "/ai/task/parse-action";
+    public static final String TASK_ACTION_PARSE_STREAM_PATH = "/ai/task/parse-action/stream";
     public static final String NOTICE_RECOGNIZE_AUDIO_PATH = "/ai/notice/recognize-audio";
     public static final String ASR_TRANSCRIBE_PATH = "/ai/audio/transcribe";
     public static final String AUTH_REGISTER_PATH = "/auth/register";

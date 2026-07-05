@@ -128,12 +128,26 @@ Android 客户端不再传入模型名称。
 POST http://127.0.0.1:8000/api/v1/ai/chat
 POST http://127.0.0.1:8000/api/v1/ai/chat/stream
 POST http://127.0.0.1:8000/api/v1/ai/task/parse-action
+POST http://127.0.0.1:8000/api/v1/ai/task/parse-action/stream
 ```
 
 `parse-action` 是小V的单回合回答/FC入口：请求同时携带 `recent_messages`、
 `task_candidates` 和 `operation_id`；任务候选包含稳定 `task_id`、计划时段、
 实际专注分钟以及已完成/未完成子任务。普通问答返回 `reply`，明确操作则返回
 待客户端确认的 FC。`plan_study_day` 和 `replan_study_day` 使用 Pro 规划路由。
+同一用户的相同 `operation_id` 会合并为一次模型请求并短期复用成功结果。
+默认快速模型、推理模型和整轮请求的超时预算分别为 25、45、50 秒；
+未配置独立灾备模型时不会重复请求同一模型。
+
+`parse-action/stream` 使用 SSE 返回FC分析进度，事件顺序为：
+
+```text
+progress -> heartbeat/progress... -> result | error -> [DONE]
+```
+
+上游模型内容使用流式传输，但后端会先完整缓冲、解析 `<APIs>`、
+校验任务ID和字段，只在得到完整 `TaskActionResponse` 后才发送 `result`。
+任何半截FC JSON都不会下发或执行。
 
 调用示例：
 

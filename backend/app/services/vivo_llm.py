@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import time
@@ -9,7 +10,7 @@ import httpx
 
 from app.core.config import settings
 from app.schemas.chat import ChatCompletionRequest, ChatCompletionResponse
-from app.services.llm_router import LlmRoute, LlmRouter, LlmUseCase
+from app.services.llm_router import LlmRoute, LlmRouter, LlmUseCase, ThinkingMode
 
 logger = logging.getLogger(__name__)
 _shared_http_client: httpx.AsyncClient | None = None
@@ -22,9 +23,22 @@ class VivoLlmConfigError(RuntimeError):
 class VivoLlmRequestError(RuntimeError):
     """Raised when vivo model request fails."""
 
-    def __init__(self, message: str, retryable: bool = False) -> None:
+    TIMEOUT = "AI_ANALYSIS_TIMEOUT"
+    RATE_LIMITED = "MODEL_RATE_LIMITED"
+    BUSY = "MODEL_BUSY"
+    NETWORK = "MODEL_NETWORK_ERROR"
+    INVALID_RESPONSE = "MODEL_INVALID_RESPONSE"
+    REQUEST_FAILED = "MODEL_REQUEST_FAILED"
+
+    def __init__(
+            self,
+            message: str,
+            retryable: bool = False,
+            code: str = REQUEST_FAILED,
+    ) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.code = code
 
 
 def provide_shared_http_client() -> httpx.AsyncClient:
@@ -58,6 +72,22 @@ class VivoLlmService:
             allow_retry: bool = True,
     ) -> ChatCompletionResponse:
         self._ensure_credentials()
+        try:
+            async with asyncio.timeout(settings.vivo_ai_total_timeout_seconds):
+                return await self._chat_with_routes(request, use_case, allow_retry)
+        except TimeoutError as error:
+            raise VivoLlmRequestError(
+                "AI任务分析超时",
+                retryable=False,
+                code=VivoLlmRequestError.TIMEOUT,
+            ) from error
+
+    async def _chat_with_routes(
+            self,
+            request: ChatCompletionRequest,
+            use_case: LlmUseCase,
+            allow_retry: bool,
+    ) -> ChatCompletionResponse:
         primary_route = self.router.resolve(use_case, request.messages)
         self._ensure_route(primary_route)
         routes = self._attempt_routes(primary_route, allow_retry)
@@ -81,22 +111,33 @@ class VivoLlmService:
             use_case: LlmUseCase = LlmUseCase.CHAT,
     ) -> AsyncIterator[str]:
         self._ensure_credentials()
-        primary_route = self.router.resolve(use_case, request.messages)
-        self._ensure_route(primary_route)
-        routes = self._attempt_routes(primary_route, allow_retry=True)
-        for index, route in enumerate(routes):
-            emitted_content = False
-            try:
-                async for content in self._stream_route(request, route, use_case):
-                    emitted_content = True
-                    yield self._to_sse_event({"content": content})
-                yield "data: [DONE]\n\n"
-                return
-            except VivoLlmRequestError as error:
-                can_retry = error.retryable and not emitted_content and index < len(routes) - 1
-                if not can_retry:
-                    yield self._to_sse_event({"error": str(error)})
-                    return
+        try:
+            async with asyncio.timeout(settings.vivo_ai_total_timeout_seconds):
+                primary_route = self.router.resolve(use_case, request.messages)
+                self._ensure_route(primary_route)
+                routes = self._attempt_routes(primary_route, allow_retry=True)
+                for index, route in enumerate(routes):
+                    emitted_content = False
+                    try:
+                        async for content in self._stream_route(request, route, use_case):
+                            emitted_content = True
+                            yield self._to_sse_event({"content": content})
+                        yield "data: [DONE]\n\n"
+                        return
+                    except VivoLlmRequestError as error:
+                        can_retry = (
+                            error.retryable
+                            and not emitted_content
+                            and index < len(routes) - 1
+                        )
+                        if not can_retry:
+                            yield self._to_sse_event({"error": str(error), "code": error.code})
+                            return
+        except TimeoutError:
+            yield self._to_sse_event({
+                "error": "AI任务分析超时",
+                "code": VivoLlmRequestError.TIMEOUT,
+            })
 
     async def _request_content(
             self,
@@ -109,9 +150,9 @@ class VivoLlmService:
         try:
             payload = self._build_payload(request, route)
             content = await (
-                self._request_stream(payload, request_id)
+                self._request_stream(payload, request_id, self._route_timeout(route))
                 if payload["stream"]
-                else self._request_once(payload, request_id)
+                else self._request_once(payload, request_id, self._route_timeout(route))
             )
             if not content.strip():
                 raise VivoLlmRequestError("大模型返回了空内容", retryable=True)
@@ -134,7 +175,11 @@ class VivoLlmService:
         try:
             payload = self._build_payload(request, route)
             payload["stream"] = True
-            async for content in self._iter_stream_content(payload, request_id):
+            async for content in self._iter_stream_content(
+                    payload,
+                    request_id,
+                    self._route_timeout(route),
+            ):
                 if first_token_ms is None:
                     first_token_ms = int((time.perf_counter() - started_at) * 1000)
                 received_content = True
@@ -159,7 +204,13 @@ class VivoLlmService:
         fallback = self.router.fallback()
         if fallback is not None and fallback.model != primary.model:
             return [primary, fallback]
-        return [primary, primary]
+        # 没有独立灾备模型时不重复请求同一模型，避免耗时和限流翻倍。
+        return [primary]
+
+    def _route_timeout(self, route: LlmRoute) -> float:
+        if route.thinking == ThinkingMode.ENABLED:
+            return settings.vivo_ai_reasoning_timeout_seconds
+        return settings.vivo_ai_fast_timeout_seconds
 
     def _ensure_credentials(self) -> None:
         if not settings.vivo_app_key.strip():
@@ -191,29 +242,53 @@ class VivoLlmService:
             headers["X-App-ID"] = settings.vivo_app_id.strip()
         return headers
 
-    async def _request_once(self, payload: dict[str, Any], request_id: str) -> str:
+    async def _request_once(
+            self,
+            payload: dict[str, Any],
+            request_id: str,
+            timeout_seconds: float,
+    ) -> str:
         try:
             response = await self._client().post(
                 self._chat_url(),
                 headers=self._build_headers(),
                 params={"request_id": request_id},
                 json=payload,
-                timeout=settings.vivo_ai_timeout_seconds,
+                timeout=timeout_seconds,
             )
             response.raise_for_status()
             try:
                 response_data = response.json()
             except ValueError as error:
-                raise VivoLlmRequestError("大模型返回了非JSON响应", retryable=True) from error
+                raise VivoLlmRequestError(
+                    "大模型返回了非JSON响应",
+                    retryable=True,
+                    code=VivoLlmRequestError.INVALID_RESPONSE,
+                ) from error
             return self._extract_content(response_data)
         except httpx.HTTPStatusError as error:
             raise self._http_status_error(error) from error
+        except httpx.TimeoutException as error:
+            raise VivoLlmRequestError(
+                "AI任务分析超时",
+                retryable=False,
+                code=VivoLlmRequestError.TIMEOUT,
+            ) from error
         except httpx.RequestError as error:
-            raise VivoLlmRequestError(f"vivo 大模型请求失败：{error}", retryable=True) from error
+            raise VivoLlmRequestError(
+                f"vivo 大模型请求失败：{error}",
+                retryable=True,
+                code=VivoLlmRequestError.NETWORK,
+            ) from error
 
-    async def _request_stream(self, payload: dict[str, Any], request_id: str) -> str:
+    async def _request_stream(
+            self,
+            payload: dict[str, Any],
+            request_id: str,
+            timeout_seconds: float,
+    ) -> str:
         chunks: list[str] = []
-        async for content in self._iter_stream_content(payload, request_id):
+        async for content in self._iter_stream_content(payload, request_id, timeout_seconds):
             chunks.append(content)
         return "".join(chunks)
 
@@ -221,6 +296,7 @@ class VivoLlmService:
             self,
             payload: dict[str, Any],
             request_id: str,
+            timeout_seconds: float,
     ) -> AsyncIterator[str]:
         try:
             async with self._client().stream(
@@ -229,7 +305,7 @@ class VivoLlmService:
                 headers=self._build_headers(),
                 params={"request_id": request_id},
                 json=payload,
-                timeout=settings.vivo_ai_timeout_seconds,
+                timeout=timeout_seconds,
             ) as response:
                 response.raise_for_status()
                 async for line in response.aiter_lines():
@@ -237,8 +313,18 @@ class VivoLlmService:
                         yield content
         except httpx.HTTPStatusError as error:
             raise self._http_status_error(error) from error
+        except httpx.TimeoutException as error:
+            raise VivoLlmRequestError(
+                "AI任务分析超时",
+                retryable=False,
+                code=VivoLlmRequestError.TIMEOUT,
+            ) from error
         except httpx.RequestError as error:
-            raise VivoLlmRequestError(f"vivo 大模型流式请求失败：{error}", retryable=True) from error
+            raise VivoLlmRequestError(
+                f"vivo 大模型流式请求失败：{error}",
+                retryable=True,
+                code=VivoLlmRequestError.NETWORK,
+            ) from error
 
     def _client(self) -> httpx.AsyncClient:
         return self.http_client or provide_shared_http_client()
@@ -277,9 +363,16 @@ class VivoLlmService:
         status_code = error.response.status_code
         detail = error.response.text[:300]
         retryable = status_code == 429 or status_code >= 500
+        if status_code == 429:
+            code = VivoLlmRequestError.RATE_LIMITED
+        elif status_code >= 500:
+            code = VivoLlmRequestError.BUSY
+        else:
+            code = VivoLlmRequestError.REQUEST_FAILED
         return VivoLlmRequestError(
             f"vivo 大模型接口返回异常：HTTP {status_code} {detail}",
             retryable=retryable,
+            code=code,
         )
 
     def _to_sse_event(self, data: dict[str, Any]) -> str:

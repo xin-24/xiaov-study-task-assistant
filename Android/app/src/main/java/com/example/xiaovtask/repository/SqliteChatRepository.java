@@ -5,6 +5,7 @@ import android.util.Log;
 
 import com.example.xiaovtask.common.AppCallback;
 import com.example.xiaovtask.common.AppResult;
+import com.example.xiaovtask.constant.AppConstants;
 import com.example.xiaovtask.constant.AssistantResponseType;
 import com.example.xiaovtask.constant.ChatRole;
 import com.example.xiaovtask.constant.ChatMessageStatus;
@@ -22,6 +23,7 @@ import com.example.xiaovtask.model.LearningActionCard;
 import com.example.xiaovtask.model.TaskAction;
 import com.example.xiaovtask.model.UserProfile;
 import com.example.xiaovtask.service.ask.AskVService;
+import com.example.xiaovtask.service.ask.TaskActionIntentClassifier;
 import com.example.xiaovtask.util.AppExecutors;
 
 import java.text.SimpleDateFormat;
@@ -166,7 +168,7 @@ public class SqliteChatRepository implements ChatRepository {
                     db,
                     CONTEXT_MESSAGE_LIMIT
             );
-            List<LearningActionCard> taskCandidates = loadTaskCandidates(db);
+            List<LearningActionCard> taskCandidates = loadTaskCandidatesIfNeeded(db, question);
             ChatMessage taskContextMessage = buildTaskContextMessage(taskCandidates, now);
             ChatMessage userProfileContextMessage = buildUserProfileContextMessage(
                     userProfileDao.queryProfile(db),
@@ -250,7 +252,10 @@ public class SqliteChatRepository implements ChatRepository {
                     db,
                     CONTEXT_MESSAGE_LIMIT
             );
-            List<LearningActionCard> taskCandidates = loadTaskCandidates(db);
+            List<LearningActionCard> taskCandidates = loadTaskCandidatesIfNeeded(
+                    db,
+                    userMessage.getContent()
+            );
             ChatMessage taskContextMessage = buildTaskContextMessage(taskCandidates, now);
             ChatMessage userProfileContextMessage = buildUserProfileContextMessage(
                     userProfileDao.queryProfile(db),
@@ -321,6 +326,22 @@ public class SqliteChatRepository implements ChatRepository {
         appExecutors.mainThread(() -> callback.onResult(
                 AppResult.streaming(copyMessages(chatTurn.displayMessages))
         ));
+        String userMessage = findLastUserText(chatTurn.contextMessages);
+        if (!TaskActionIntentClassifier.mightRequireFunctionCall(userMessage)) {
+            AppCallback<String> answerCallback = result -> handlePlainAnswerResult(
+                    chatTurn, result, callback, actionCallback
+            );
+            if (TaskActionIntentClassifier.needsTaskContext(userMessage)) {
+                askVService.askWithTaskContext(
+                        chatTurn.contextMessages,
+                        chatTurn.taskCandidates,
+                        answerCallback
+                );
+            } else {
+                askVService.ask(chatTurn.contextMessages, answerCallback);
+            }
+            return;
+        }
         askVService.askWithActions(
                 chatTurn.contextMessages,
                 chatTurn.taskCandidates,
@@ -329,12 +350,69 @@ public class SqliteChatRepository implements ChatRepository {
         );
     }
 
+    private void handlePlainAnswerResult(
+            ChatTurn chatTurn,
+            AppResult<String> result,
+            AppCallback<List<ChatMessage>> callback,
+            AppCallback<TaskAction> actionCallback
+    ) {
+        if (result.getStatus() == AppResult.Status.STREAMING && result.getData() != null) {
+            updateAssistantInMemory(
+                    chatTurn.displayMessages,
+                    chatTurn.assistantMessageId,
+                    result.getData()
+            );
+            appExecutors.mainThread(() -> callback.onResult(
+                    AppResult.streaming(copyMessages(chatTurn.displayMessages))
+            ));
+            return;
+        }
+        if (result.getStatus() == AppResult.Status.SUCCESS && hasText(result.getData())) {
+            persistAssistantSuccess(
+                    chatTurn,
+                    result.getData().trim(),
+                    callback,
+                    null,
+                    actionCallback
+            );
+            return;
+        }
+        String errorCode = result.getMessage() == null
+                ? AppConstants.ERROR_AI_REQUEST_FAILED
+                : result.getMessage();
+        persistAssistantFailure(chatTurn, errorCode, callback);
+    }
+
+    private String findLastUserText(List<ChatMessage> messages) {
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            ChatMessage message = messages.get(i);
+            if (ChatRole.USER.equals(message.getRole()) && hasText(message.getContent())) {
+                return message.getContent();
+            }
+        }
+        return "";
+    }
+
     private void handleActionResult(
             ChatTurn chatTurn,
             AppResult<TaskAction> result,
             AppCallback<List<ChatMessage>> callback,
             AppCallback<TaskAction> actionCallback
     ) {
+        if (result.getStatus() == AppResult.Status.STREAMING && result.getData() != null) {
+            String progressMessage = result.getData().getReply();
+            if (hasText(progressMessage)) {
+                updateAssistantInMemory(
+                        chatTurn.displayMessages,
+                        chatTurn.assistantMessageId,
+                        progressMessage
+                );
+                appExecutors.mainThread(() -> callback.onResult(
+                        AppResult.streaming(copyMessages(chatTurn.displayMessages))
+                ));
+            }
+            return;
+        }
         if (result.getStatus() == AppResult.Status.SUCCESS && result.getData() != null) {
             TaskAction action = result.getData();
             String answer = action.getReply() == null ? "" : action.getReply().trim();
@@ -393,7 +471,9 @@ public class SqliteChatRepository implements ChatRepository {
                 List<ChatMessage> messages = chatMessageDao.queryAllMessages(db);
                 appExecutors.mainThread(() -> {
                     callback.onResult(AppResult.success(messages));
-                    actionCallback.onResult(AppResult.success(action));
+                    if (action != null) {
+                        actionCallback.onResult(AppResult.success(action));
+                    }
                 });
             } catch (Exception exception) {
                 notifyChatError("保存小V回答失败", exception, callback);
@@ -623,6 +703,15 @@ public class SqliteChatRepository implements ChatRepository {
             card.setActualFocusMinutes(actualMinutes + calculateActiveMinutes(active, now));
         }
         return cards;
+    }
+
+    private List<LearningActionCard> loadTaskCandidatesIfNeeded(
+            SQLiteDatabase db,
+            String userMessage
+    ) {
+        boolean needsCandidates = TaskActionIntentClassifier.mightRequireFunctionCall(userMessage)
+                || TaskActionIntentClassifier.needsTaskContext(userMessage);
+        return needsCandidates ? loadTaskCandidates(db) : new ArrayList<>();
     }
 
     private int calculateActiveMinutes(FocusSession session, long now) {

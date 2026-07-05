@@ -83,6 +83,8 @@ public class AskVFragment extends Fragment {
     private boolean voiceBusy;
     private boolean voiceHoldActive;
     private boolean voiceCancelPending;
+    private boolean autoScrollToLatestEnabled = true;
+    private boolean userScrollInProgress;
     private HoldToTalkTouchController holdToTalkController;
     private Animator loadingAnimator;
 
@@ -182,6 +184,20 @@ public class AskVFragment extends Fragment {
         layoutManager.setStackFromEnd(true);
         messageRecyclerView.setLayoutManager(layoutManager);
         messageRecyclerView.setAdapter(messageAdapter);
+        messageRecyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrollStateChanged(RecyclerView recyclerView, int newState) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    userScrollInProgress = true;
+                    autoScrollToLatestEnabled = false;
+                    return;
+                }
+                if (newState == RecyclerView.SCROLL_STATE_IDLE && userScrollInProgress) {
+                    autoScrollToLatestEnabled = !recyclerView.canScrollVertically(1);
+                    userScrollInProgress = false;
+                }
+            }
+        });
     }
 
     private void setupViewModel() {
@@ -224,11 +240,13 @@ public class AskVFragment extends Fragment {
             questionEditText.setError(getString(R.string.ask_empty_question));
             return;
         }
+        resumeAutoScrollToLatest();
         questionEditText.setText("");
         viewModel.ask(question);
     }
 
     private void retryFailedMessage(long assistantMessageId) {
+        resumeAutoScrollToLatest();
         viewModel.retryFailedMessage(assistantMessageId);
     }
 
@@ -341,11 +359,23 @@ public class AskVFragment extends Fragment {
     }
 
     private void scrollToLatestMessage() {
-        int itemCount = messageAdapter.getItemCount();
-        if (itemCount <= 0) {
+        if (!autoScrollToLatestEnabled) {
             return;
         }
-        messageRecyclerView.post(() -> messageRecyclerView.scrollToPosition(itemCount - 1));
+        messageRecyclerView.post(() -> {
+            if (!autoScrollToLatestEnabled) {
+                return;
+            }
+            int itemCount = messageAdapter.getItemCount();
+            if (itemCount > 0) {
+                messageRecyclerView.scrollToPosition(itemCount - 1);
+            }
+        });
+    }
+
+    private void resumeAutoScrollToLatest() {
+        autoScrollToLatestEnabled = true;
+        scrollToLatestMessage();
     }
 
     private void showActionConfirmation(TaskAction action) {

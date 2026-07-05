@@ -19,7 +19,12 @@ class Settings(BaseSettings):
     vivo_ai_fallback_enabled: bool = False
     vivo_app_id: str = ""
     vivo_app_key: str = ""
-    vivo_ai_timeout_seconds: float = 60.0
+    # 内层模型调用必须早于 Android 的 FC 读取超时结束，才能返回可识别错误。
+    vivo_ai_fast_timeout_seconds: float = 25.0
+    vivo_ai_reasoning_timeout_seconds: float = 45.0
+    vivo_ai_total_timeout_seconds: float = 50.0
+    # 保留旧配置键兼容已有部署和手工检查脚本。
+    vivo_ai_timeout_seconds: float = 50.0
     vivo_ocr_timeout_seconds: float = 10.0
     vivo_asr_ws_url: str = "wss://api-ai.vivo.com.cn/asr/v2"
     vivo_asr_engine_id: str = "shortasrinput"

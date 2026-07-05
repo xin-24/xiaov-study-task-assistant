@@ -294,7 +294,13 @@
     <string name="asr_backend_unavailable">无法连接语音转写服务，请确认后端服务可用</string>
     <string name="asr_request_failed">语音转写请求失败，HTTP %1$d</string>
     <string name="ask_error">小V暂时无法回答</string>
-    <string name="ask_message_failed">发送失败，请检查网络后重试。</string>
+    <string name="ask_message_failed">发送失败，请稍后重试。</string>
+    <string name="ask_analysis_timeout">AI任务分析超时，任务操作尚未执行，请重试。</string>
+    <string name="ask_rate_limited">请求过于频繁，请稍后再试。</string>
+    <string name="ask_model_busy">AI服务正忙，请稍后重试。</string>
+    <string name="ask_operation_conflict">该请求状态已变化，请重新发送。</string>
+    <string name="ask_network_unavailable">无法连接服务，请检查网络后重试。</string>
+    <string name="ask_request_failed">AI任务分析失败，请重试。</string>
     <string name="ask_retry">重试</string>
     <string name="ask_task_complete_error">完成任务失败，请稍后重试</string>
     <string name="ask_task_state_changed">任务状态已经变化，请重新生成方案</string>

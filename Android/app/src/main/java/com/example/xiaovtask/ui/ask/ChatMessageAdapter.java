@@ -19,8 +19,9 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.xiaovtask.R;
-import com.example.xiaovtask.constant.ChatRole;
+import com.example.xiaovtask.constant.AppConstants;
 import com.example.xiaovtask.constant.ChatMessageStatus;
+import com.example.xiaovtask.constant.ChatRole;
 import com.example.xiaovtask.model.ChatMessage;
 
 import java.util.ArrayList;
@@ -159,13 +160,35 @@ public class ChatMessageAdapter extends RecyclerView.Adapter<ChatMessageAdapter.
         String content = message.getContent();
         if (ChatRole.ASSISTANT.equals(message.getRole())
                 && ChatMessageStatus.FAILED.equals(message.getStatus())) {
-            return view.getContext().getString(R.string.ask_message_failed);
+            return resolveFailureText(view, message.getErrorMessage());
         }
         if (ChatRole.ASSISTANT.equals(message.getRole())
                 && (content == null || content.trim().isEmpty())) {
             return view.getContext().getString(R.string.ask_thinking);
         }
         return content == null ? "" : content;
+    }
+
+    private String resolveFailureText(View view, String errorCode) {
+        if (AppConstants.ERROR_AI_ANALYSIS_TIMEOUT.equals(errorCode)) {
+            return view.getContext().getString(R.string.ask_analysis_timeout);
+        }
+        if (AppConstants.ERROR_AI_RATE_LIMITED.equals(errorCode)) {
+            return view.getContext().getString(R.string.ask_rate_limited);
+        }
+        if (AppConstants.ERROR_AI_BUSY.equals(errorCode)) {
+            return view.getContext().getString(R.string.ask_model_busy);
+        }
+        if (AppConstants.ERROR_AI_OPERATION_CONFLICT.equals(errorCode)) {
+            return view.getContext().getString(R.string.ask_operation_conflict);
+        }
+        if (AppConstants.ERROR_AI_NETWORK_UNAVAILABLE.equals(errorCode)) {
+            return view.getContext().getString(R.string.ask_network_unavailable);
+        }
+        if (AppConstants.ERROR_AI_REQUEST_FAILED.equals(errorCode)) {
+            return view.getContext().getString(R.string.ask_request_failed);
+        }
+        return view.getContext().getString(R.string.ask_message_failed);
     }
 
     private void bindRetryAction(ChatMessageViewHolder holder, ChatMessage message, boolean isUser) {

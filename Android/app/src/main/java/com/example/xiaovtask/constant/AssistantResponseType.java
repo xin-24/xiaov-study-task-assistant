@@ -6,6 +6,7 @@ public final class AssistantResponseType {
     public static final String PROPOSAL = "proposal";
     public static final String CLARIFICATION = "clarification";
     public static final String INVALID_PROPOSAL = "invalid_proposal";
+    public static final String PROGRESS = "progress";
 
     private AssistantResponseType() {
     }

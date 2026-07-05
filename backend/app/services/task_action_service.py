@@ -299,7 +299,8 @@ async def parse_task_action(
     response = await service.chat(
         ChatCompletionRequest(
             messages=messages,
-            stream=False,
+            # 上游使用流式传输降低长时间无响应风险；服务端仍缓冲完整内容后才解析FC。
+            stream=True,
         ),
         _resolve_action_use_case(user_message),
     )

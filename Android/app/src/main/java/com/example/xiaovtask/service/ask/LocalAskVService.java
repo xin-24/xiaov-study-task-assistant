@@ -32,6 +32,15 @@ public class LocalAskVService implements AskVService {
     }
 
     @Override
+    public void askWithTaskContext(
+            List<ChatMessage> messages,
+            List<LearningActionCard> taskCandidates,
+            AppCallback<String> callback
+    ) {
+        ask(messages, callback);
+    }
+
+    @Override
     public void parseAction(String userMessage, AppCallback<TaskAction> callback) {
         // Mock实现：始终返回无操作意图
         TaskAction action = new TaskAction();
