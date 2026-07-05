@@ -4,7 +4,7 @@
 
 当前仓库已形成可运行的 Android 客户端、FastAPI 后端和 Docker/Nginx 部署方案。任务、计划、聊天记录和学习数据默认保存在手机本地；后端负责比赛账号鉴权、vivo OCR/ASR/大模型接入和 AI 请求治理。
 
-> 文档基于 2026-07-04 的实际代码整理。早期开发计划中仍保留 Mock 阶段记录，判断当前能力时以本文件和实际实现为准。
+> 文档基于 2026-07-05 的实际代码整理。早期开发计划中仍保留 Mock 阶段记录，判断当前能力时以本文件和实际实现为准。
 
 ## 1. 项目目标
 
@@ -228,6 +228,7 @@ ERROR    请求未完成
 | `POST` | `/ai/chat` | 普通聚合式问答 | 是 |
 | `POST` | `/ai/chat/stream` | 流式问答 | 是 |
 | `POST` | `/ai/task/parse-action` | 解析任务操作和学习规划提案 | 是 |
+| `POST` | `/ai/task/parse-action/stream` | 流式解析任务操作，SSE 推送进度与结果 | 是 |
 
 除健康检查和注册/登录外，AI 请求需要携带：
 
@@ -261,7 +262,7 @@ code/
 │       │   ├── model/               # 领域模型与复合操作结果
 │       │   ├── receiver/            # 提醒触发与恢复
 │       │   ├── repository/          # 异步业务编排
-│       │   ├── service/             # AI、ASR、问答、规划、提醒、鉴权
+│       │   ├── service/             # AI分析、问答(含FC)、ASR录音、规划、提醒、鉴权
 │       │   ├── ui/                  # Activity、Fragment、ViewModel、Adapter
 │       │   └── util/                # 执行器、校验、风险和时间算法
 │       └── test/                    # JVM 单元测试
@@ -271,7 +272,7 @@ code/
 │   │   ├── core/                    # 配置与安全
 │   │   ├── data/                    # 账号数据库
 │   │   ├── schemas/                 # 请求/响应模型
-│   │   └── services/                # AI、OCR、ASR、鉴权、限流和业务服务
+│   │   └── services/                # LLM路由、任务操作、通知识别、ASR/OCR适配、鉴权限流
 │   ├── evals/                       # 真实模型评测集和脚本
 │   └── tests/                       # pytest 测试
 ├── deploy/                          # Docker Compose、Nginx、Certbot、部署脚本
@@ -367,7 +368,7 @@ source .venv/bin/activate
 python -m pytest -q
 ```
 
-后端测试覆盖健康检查、鉴权、限流、通知识别、问答、任务操作、模型路由、vivo OCR/ASR 适配和生产配置。
+后端测试覆盖健康检查、鉴权、限流、通知识别、问答、FC 任务操作与流式推送、请求去重、模型路由、vivo OCR/ASR 适配和生产配置。
 
 真实模型评测需要显式配置密钥后手工运行：
 
@@ -463,12 +464,5 @@ Internet → Nginx :443 → FastAPI :8000
 4. 设计可选的加密同步层，而不是直接把本地学习数据搬到账号服务。
 5. 在用户授权和系统兼容性验证后接入系统通知或学习平台来源。
 
-## 14. 相关文档
 
-- [`docs/demo-acceptance-checklist.md`](docs/demo-acceptance-checklist.md)：完整 Demo 人工验收清单
-- [`docs/V1_FINAL_DEVELOPMENT_PLAN.md`](docs/V1_FINAL_DEVELOPMENT_PLAN.md)：V1 功能设计与里程碑
-- [`docs/dev-log.md`](docs/dev-log.md)：逐功能开发记录和测试结果
-- [`docs/interview-notes.md`](docs/interview-notes.md)：技术要点与面试复盘
-- [`backend/README.md`](backend/README.md)：后端配置、AI 接口和评测细节
-- [`deploy/README.md`](deploy/README.md)：生产部署、证书、更新与回滚
 
