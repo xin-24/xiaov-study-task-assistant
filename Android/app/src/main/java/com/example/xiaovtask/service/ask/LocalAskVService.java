@@ -7,6 +7,7 @@ import com.example.xiaovtask.constant.ChatRole;
 import com.example.xiaovtask.model.ChatMessage;
 import com.example.xiaovtask.model.LearningActionCard;
 import com.example.xiaovtask.model.TaskAction;
+import com.example.xiaovtask.model.UserProfile;
 import com.example.xiaovtask.util.AppExecutors;
 
 import java.text.SimpleDateFormat;
@@ -23,10 +24,14 @@ public class LocalAskVService implements AskVService {
     }
 
     @Override
-    public void ask(List<ChatMessage> messages, AppCallback<String> callback) {
+    public void ask(
+            List<ChatMessage> messages,
+            UserProfile userProfile,
+            AppCallback<String> callback
+    ) {
         appExecutors.networkIO(() -> {
             String question = findLastUserQuestion(messages);
-            String answer = buildAnswer(question);
+            String answer = buildAnswer(question, userProfile);
             appExecutors.mainThread(() -> callback.onResult(AppResult.success(answer)));
         });
     }
@@ -35,9 +40,10 @@ public class LocalAskVService implements AskVService {
     public void askWithTaskContext(
             List<ChatMessage> messages,
             List<LearningActionCard> taskCandidates,
+            UserProfile userProfile,
             AppCallback<String> callback
     ) {
-        ask(messages, callback);
+        ask(messages, userProfile, callback);
     }
 
     @Override
@@ -56,6 +62,7 @@ public class LocalAskVService implements AskVService {
     public void askWithActions(
             List<ChatMessage> messages,
             List<LearningActionCard> taskCandidates,
+            UserProfile userProfile,
             String operationId,
             AppCallback<TaskAction> callback
     ) {
@@ -82,7 +89,10 @@ public class LocalAskVService implements AskVService {
         return "";
     }
 
-    private String buildAnswer(String question) {
+    private String buildAnswer(String question, UserProfile userProfile) {
+        if (isIdentityQuestion(question) && userProfile != null) {
+            return buildProfileAnswer(userProfile);
+        }
         if (question != null && (question.contains("几点")
                 || question.contains("时间")
                 || question.contains("几号")
@@ -102,5 +112,26 @@ public class LocalAskVService implements AskVService {
             return "已保存的学习行动卡会按确认页里的提前提醒时间注册系统提醒。";
         }
         return "我可以帮你整理学习任务、查看截止时间，并把通知变成可执行的学习行动卡。";
+    }
+
+    private boolean isIdentityQuestion(String question) {
+        return question != null && (question.contains("我是谁")
+                || question.contains("我的个人信息")
+                || question.contains("我的档案"));
+    }
+
+    private String buildProfileAnswer(UserProfile profile) {
+        StringBuilder answer = new StringBuilder("根据你在“我的”中填写的资料");
+        appendProfileValue(answer, "，你叫", profile.getName());
+        appendProfileValue(answer, "，专业是", profile.getMajor());
+        appendProfileValue(answer, "，年级是", profile.getGrade());
+        answer.append("。");
+        return answer.toString();
+    }
+
+    private void appendProfileValue(StringBuilder answer, String label, String value) {
+        if (value != null && !value.trim().isEmpty()) {
+            answer.append(label).append(value.trim());
+        }
     }
 }
